@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v0.8
+// GlitchLine AI v0.9
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -294,7 +294,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v0.8");
+    setStatus("Local language engine · v0.9");
   }
 
   renderChat();
@@ -522,7 +522,16 @@ const defaultIntents = {
     response: "Goodbye! I'll keep this conversation saved on this browser. See you next time!",
     examples: [
       "bye", "goodbye", "see you later", "talk to you later", "I have to go",
-      "see ya", "good night", "catch you later", "I am leaving now"
+      "see ya", "good night", "catch you later", "I am leaving now", "I am saying goodbye"
+    ]
+  },
+  positive: {
+    response: "Glad to hear it! What would you like to talk about?",
+    examples: [
+      "I am good", "I am doing well", "I am great", "I am fine",
+      "pretty good", "really good", "doing great", "doing fine",
+      "feeling good", "feeling great", "all good", "not bad", "fantastic",
+      "awesome", "I feel happy", "I am okay", "im good", "i'm good"
     ]
   },
   identity: {
@@ -836,6 +845,15 @@ function detectDirectIntent(message) {
     .replace(/\s+/g, " ")
     .trim();
 
+  // Short positive replies should not be mistaken for a farewell.
+  const positiveReply = text
+    .replace(/^(im|i'm)\s+/, "i am ")
+    .replace(/^(doing)\\b/, "i am doing")
+    .replace(/^(feeling)\\b/, "i am feeling");
+  if (/^(i am )?(good|great|fine|well|okay|ok|fantastic|awesome|happy|doing well|doing great|doing fine|pretty good|really good|all good|not bad|feeling good|feeling great)$/.test(positiveReply)) {
+    return "positive";
+  }
+
   if (/^(what|who) (are|is) (you|glitchline ai)$/.test(text) ||
       /^(what is your name|who are you called|introduce yourself)$/.test(text)) {
     return "identity";
@@ -1025,7 +1043,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v0.8 initialized.",
+  "GlitchLine AI v0.9 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
