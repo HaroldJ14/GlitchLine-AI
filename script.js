@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v0.7
+// GlitchLine AI v0.8
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -191,12 +191,26 @@ function addMessageElement(item) {
   bubble.className = "message-bubble";
   bubble.textContent = item.text;
 
+  const meta = document.createElement("div");
+  meta.className = "message-meta";
+
   const time = document.createElement("span");
   time.className = "message-time";
   time.textContent = formatTime(item.createdAt);
+  if (time.textContent) meta.appendChild(time);
+
+  if (item.sender === "bot") {
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "copy-message";
+    copyButton.dataset.copyMessage = "true";
+    copyButton.textContent = "Copy";
+    copyButton.setAttribute("aria-label", "Copy assistant message");
+    meta.appendChild(copyButton);
+  }
 
   content.appendChild(bubble);
-  if (time.textContent) content.appendChild(time);
+  if (meta.childNodes.length) content.appendChild(meta);
   row.append(avatar, content);
   chat.appendChild(row);
 }
@@ -280,7 +294,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Language Engine + Neural Network · v0.7");
+    setStatus("Local language engine · v0.8");
   }
 
   renderChat();
@@ -944,11 +958,34 @@ document.getElementById("exportChatButton").addEventListener("click", exportCurr
 document.getElementById("deleteChatButton").addEventListener("click", () => deleteChat(activeChatId));
 
 document.getElementById("menuButton").addEventListener("click", () => {
-  app.classList.toggle("sidebar-open");
+  if (window.matchMedia("(max-width: 760px)").matches) {
+    app.classList.toggle("sidebar-open");
+  } else {
+    app.classList.toggle("sidebar-collapsed");
+  }
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeSidebar();
 });
 document.getElementById("sidebarScrim").addEventListener("click", closeSidebar);
 
-chat.addEventListener("click", event => {
+chat.addEventListener("click", async event => {
+  const copyButton = event.target.closest("[data-copy-message]");
+  if (copyButton) {
+    const bubble = copyButton.closest(".message-content")?.querySelector(".message-bubble");
+    if (!bubble) return;
+    try {
+      await navigator.clipboard.writeText(bubble.textContent);
+      copyButton.textContent = "Copied!";
+      window.setTimeout(() => { copyButton.textContent = "Copy"; }, 1200);
+    } catch (error) {
+      copyButton.textContent = "Copy unavailable";
+      window.setTimeout(() => { copyButton.textContent = "Copy"; }, 1500);
+    }
+    return;
+  }
+
   const promptButton = event.target.closest("[data-prompt]");
   if (promptButton) {
     input.value = promptButton.dataset.prompt;
@@ -988,7 +1025,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v0.7 initialized.",
+  "GlitchLine AI v0.8 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
