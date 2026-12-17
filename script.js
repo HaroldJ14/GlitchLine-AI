@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v0.9
+// GlitchLine AI v1.0
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -294,7 +294,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v0.9");
+    setStatus("Local language engine · v1.0");
   }
 
   renderChat();
@@ -665,55 +665,68 @@ function trainNeuralNetwork() {
   const samples = [];
   for (const label of labels) {
     for (const phrase of intents[label].examples) {
-      const features = extractFeatures(phrase);
       const featureCounts = new Map();
-      for (const feature of features) {
+      for (const feature of extractFeatures(phrase)) {
         featureCounts.set(feature, (featureCounts.get(feature) || 0) + 1);
       }
-      const counts = vocabulary.map(feature => featureCounts.get(feature) || 0);
+      const input = vocabulary.map(feature => featureCounts.get(feature) || 0);
       const activeIndices = [];
-      for (let i = 0; i < counts.length; i++) {
-        if (counts[i] !== 0) activeIndices.push(i);
+      for (let i = 0; i < input.length; i++) {
+        if (input[i] !== 0) activeIndices.push(i);
       }
-      samples.push({input: counts, activeIndices, target: labels.indexOf(label)});
+      samples.push({input, activeIndices, target: labels.indexOf(label)});
     }
   }
 
+  // A two-hidden-layer multilayer perceptron (MLP).
   const inputSize = vocabulary.length;
-  const hiddenSize = Math.min(18, Math.max(8, Math.ceil(inputSize / 5)));
+  const hiddenSize1 = Math.min(24, Math.max(10, Math.ceil(inputSize / 6)));
+  const hiddenSize2 = Math.min(16, Math.max(8, Math.ceil(hiddenSize1 * 0.7)));
   const outputSize = labels.length;
-  const random = makeSeededRandom(vocabulary.join("|") + labels.join("|"));
-  const randomWeight = () => (random() - 0.5) * 0.3;
-  const w1 = Array.from({length: inputSize}, () => Array.from({length: hiddenSize}, randomWeight));
-  const b1 = Array(hiddenSize).fill(0);
-  const w2 = Array.from({length: hiddenSize}, () => Array.from({length: outputSize}, randomWeight));
-  const b2 = Array(outputSize).fill(0);
-  const learningRate = 0.075;
+  const random = makeSeededRandom(vocabulary.join("|") + labels.join("|") + "gl-v1");
+  const init = (fanIn, fanOut) => {
+    const limit = Math.sqrt(6 / (fanIn + fanOut));
+    return (random() * 2 - 1) * limit;
+  };
 
-  function forward(inputVector, activeIndices) {
-    const hidden = Array.from({length: hiddenSize}, (_, h) => {
+  const w1 = Array.from({length: inputSize}, () =>
+    Array.from({length: hiddenSize1}, () => init(inputSize, hiddenSize1)));
+  const b1 = Array(hiddenSize1).fill(0);
+  const w2 = Array.from({length: hiddenSize1}, () =>
+    Array.from({length: hiddenSize2}, () => init(hiddenSize1, hiddenSize2)));
+  const b2 = Array(hiddenSize2).fill(0);
+  const w3 = Array.from({length: hiddenSize2}, () =>
+    Array.from({length: outputSize}, () => init(hiddenSize2, outputSize)));
+  const b3 = Array(outputSize).fill(0);
+  const learningRate = 0.035;
+
+  function forward(input, activeIndices) {
+    const hidden1 = Array.from({length: hiddenSize1}, (_, h) => {
       let sum = b1[h];
-      for (const i of activeIndices) sum += inputVector[i] * w1[i][h];
+      for (const i of activeIndices) sum += input[i] * w1[i][h];
       return Math.tanh(sum);
     });
-
+    const hidden2 = Array.from({length: hiddenSize2}, (_, h) => {
+      let sum = b2[h];
+      for (let i = 0; i < hiddenSize1; i++) sum += hidden1[i] * w2[i][h];
+      return Math.tanh(sum);
+    });
     const logits = Array.from({length: outputSize}, (_, output) => {
-      let sum = b2[output];
-      for (let h = 0; h < hiddenSize; h++) sum += hidden[h] * w2[h][output];
+      let sum = b3[output];
+      for (let h = 0; h < hiddenSize2; h++) sum += hidden2[h] * w3[h][output];
       return sum;
     });
-
     const maxLogit = Math.max(...logits);
     const exponents = logits.map(value => Math.exp(value - maxLogit));
     const total = exponents.reduce((sum, value) => sum + value, 0);
-    return {hidden, probabilities: exponents.map(value => value / total)};
+    return {hidden1, hidden2, probabilities: exponents.map(value => value / total)};
   }
 
-  // A fixed shuffle makes the same training data produce repeatable behavior.
-  for (let epoch = 0; epoch < 320; epoch++) {
-    for (let index = samples.length - 1; index > 0; index--) {
-      const swapIndex = Math.floor(random() * (index + 1));
-      [samples[index], samples[swapIndex]] = [samples[swapIndex], samples[index]];
+  // Deterministic shuffling makes retraining repeatable for the same examples.
+  for (let epoch = 0; epoch < 420; epoch++) {
+    for (let i = samples.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [samples[i], samples[j]] = [samples[j], samples[i]];
     }
 
     for (const sample of samples) {
@@ -721,37 +734,65 @@ function trainNeuralNetwork() {
       const outputError = result.probabilities.map((value, index) =>
         value - (index === sample.target ? 1 : 0)
       );
-      const hiddenError = Array(hiddenSize).fill(0);
 
-      for (let h = 0; h < hiddenSize; h++) {
+      // Backpropagate errors before changing any weights.
+      const hidden2Error = Array(hiddenSize2).fill(0);
+      for (let h = 0; h < hiddenSize2; h++) {
         for (let output = 0; output < outputSize; output++) {
-          hiddenError[h] += outputError[output] * w2[h][output];
+          hidden2Error[h] += outputError[output] * w3[h][output];
+        }
+      }
+      const hidden1Error = Array(hiddenSize1).fill(0);
+      for (let h = 0; h < hiddenSize1; h++) {
+        for (let next = 0; next < hiddenSize2; next++) {
+          hidden1Error[h] += hidden2Error[next] * w2[h][next];
         }
       }
 
-      for (let h = 0; h < hiddenSize; h++) {
+      for (let h = 0; h < hiddenSize2; h++) {
         for (let output = 0; output < outputSize; output++) {
-          w2[h][output] -= learningRate * result.hidden[h] * outputError[output];
+          w3[h][output] -= learningRate * result.hidden2[h] * outputError[output];
         }
       }
       for (let output = 0; output < outputSize; output++) {
-        b2[output] -= learningRate * outputError[output];
+        b3[output] -= learningRate * outputError[output];
+      }
+
+      for (let h = 0; h < hiddenSize1; h++) {
+        const gradient = hidden2Error.map((error, next) =>
+          error * (1 - result.hidden2[next] * result.hidden2[next]));
+        for (let next = 0; next < hiddenSize2; next++) {
+          w2[h][next] -= learningRate * result.hidden1[h] * gradient[next];
+        }
+      }
+      for (let next = 0; next < hiddenSize2; next++) {
+        b2[next] -= learningRate * hidden2Error[next] *
+          (1 - result.hidden2[next] * result.hidden2[next]);
       }
 
       for (const i of sample.activeIndices) {
-        for (let h = 0; h < hiddenSize; h++) {
-          const gradient = hiddenError[h] * (1 - result.hidden[h] * result.hidden[h]);
+        for (let h = 0; h < hiddenSize1; h++) {
+          const gradient = hidden1Error[h] *
+            (1 - result.hidden1[h] * result.hidden1[h]);
           w1[i][h] -= learningRate * sample.input[i] * gradient;
         }
       }
-      for (let h = 0; h < hiddenSize; h++) {
-        const gradient = hiddenError[h] * (1 - result.hidden[h] * result.hidden[h]);
-        b1[h] -= learningRate * gradient;
+      for (let h = 0; h < hiddenSize1; h++) {
+        b1[h] -= learningRate * hidden1Error[h] *
+          (1 - result.hidden1[h] * result.hidden1[h]);
       }
     }
   }
 
-  return {vocabulary, labels, w1, b1, w2, b2, hiddenSize};
+  const parameterCount =
+    inputSize * hiddenSize1 + hiddenSize1 +
+    hiddenSize1 * hiddenSize2 + hiddenSize2 +
+    hiddenSize2 * outputSize + outputSize;
+
+  return {
+    vocabulary, labels, w1, b1, w2, b2, w3, b3,
+    hiddenSize1, hiddenSize2, sampleCount: samples.length, parameterCount
+  };
 }
 
 function classifyIntent(message) {
@@ -770,18 +811,21 @@ function classifyIntent(message) {
   for (let i = 0; i < inputVector.length; i++) {
     if (inputVector[i] !== 0) activeIndices.push(i);
   }
-
   if (!activeIndices.length) return null;
 
-  const hidden = Array.from({length: neuralModel.hiddenSize}, (_, h) => {
+  const hidden1 = Array.from({length: neuralModel.hiddenSize1}, (_, h) => {
     let sum = neuralModel.b1[h];
     for (const i of activeIndices) sum += inputVector[i] * neuralModel.w1[i][h];
     return Math.tanh(sum);
   });
-
+  const hidden2 = Array.from({length: neuralModel.hiddenSize2}, (_, h) => {
+    let sum = neuralModel.b2[h];
+    for (let i = 0; i < hidden1.length; i++) sum += hidden1[i] * neuralModel.w2[i][h];
+    return Math.tanh(sum);
+  });
   const logits = neuralModel.labels.map((label, output) => {
-    let sum = neuralModel.b2[output];
-    for (let h = 0; h < hidden.length; h++) sum += hidden[h] * neuralModel.w2[h][output];
+    let sum = neuralModel.b3[output];
+    for (let h = 0; h < hidden2.length; h++) sum += hidden2[h] * neuralModel.w3[h][output];
     return sum;
   });
 
@@ -790,16 +834,33 @@ function classifyIntent(message) {
   const total = exponents.reduce((sum, value) => sum + value, 0);
   const probabilities = exponents.map(value => value / total);
   const ranked = probabilities.map((score, index) => ({
-    intent: neuralModel.labels[index],
-    score: score
+    intent: neuralModel.labels[index], score
   })).sort((a, b) => b.score - a.score);
 
   return {
     intent: ranked[0].intent,
     confidence: ranked[0].score,
     margin: ranked[0].score - (ranked[1] ? ranked[1].score : 0),
-    coverage: coverage
+    coverage
   };
+}
+
+function brainStats() {
+  if (!neuralModel) return "My neural network has not finished training yet.";
+  return [
+    "GLITCHLINE AI — BRAIN REPORT",
+    "",
+    "Architecture: Multilayer perceptron (MLP)",
+    "Input features: " + neuralModel.vocabulary.length,
+    "Hidden layer 1: " + neuralModel.hiddenSize1 + " neurons",
+    "Hidden layer 2: " + neuralModel.hiddenSize2 + " neurons",
+    "Output layer: " + neuralModel.labels.length + " intent classes",
+    "Trainable parameters: " + neuralModel.parameterCount.toLocaleString(),
+    "Training examples: " + neuralModel.sampleCount,
+    "Training passes: 420 epochs",
+    "",
+    "The network runs locally in this browser. Its scores are rough pattern-match scores, not guaranteed probabilities."
+  ].join("\n");
 }
 
 function teachIntent(message) {
@@ -897,6 +958,9 @@ const helpText = [
   "• Teach intent: category = response || example 1 | example 2",
   "  Train a new pattern with at least two example phrases.",
   "",
+  "• Brain stats",
+  "  Inspect the neural network architecture and training size.",
+  "",
   "You can also create, rename, switch, delete, and export chats using the sidebar and chat buttons."
 ].join("\n");
 
@@ -913,6 +977,7 @@ function generateResponse(message) {
   if (lower.startsWith("forget:")) return forgetMemory(text);
   if (/^(list memories|show memories|what do you remember)$/i.test(text)) return listMemories();
   if (/^(list lessons|what have i taught you|what have you learned from me)$/i.test(text)) return listLessons();
+  if (/^(brain stats|show brain stats|inspect your brain)$/i.test(text)) return brainStats();
   if (/^(help|\/help|commands|\/commands)$/i.test(text)) return helpText;
 
   const learned = findLearnedAnswer(text);
@@ -1043,7 +1108,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v0.9 initialized.",
+  "GlitchLine AI v1.0 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
