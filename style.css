@@ -907,3 +907,31 @@ textarea::placeholder { color: #a0a0a0; }
 
 /* Keep user bubbles aligned to the right, like a modern chat app. */
 .message-row.user { flex-direction: row; }
+
+
+/* GlitchLine AI v1.1 — response feedback */
+.message-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+.feedback-button {
+  width: 25px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #929292;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: .72;
+}
+.feedback-button:hover,
+.feedback-button.selected {
+  border-color: #555;
+  background: #343434;
+  opacity: 1;
+}
+.feedback-button.selected { color: #d4c8ff; }

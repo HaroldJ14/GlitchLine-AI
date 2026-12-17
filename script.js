@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v1.0
+// GlitchLine AI v1.1
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -109,7 +109,8 @@ function loadChats() {
       ).slice(-MAX_MESSAGES).map(message => ({
         sender: message.sender,
         text: message.text,
-        createdAt: Number(message.createdAt) || 0
+        createdAt: Number(message.createdAt) || 0,
+        feedback: message.feedback === "up" || message.feedback === "down" ? message.feedback : null
       }))
     }));
   } catch (error) {
@@ -200,6 +201,21 @@ function addMessageElement(item) {
   if (time.textContent) meta.appendChild(time);
 
   if (item.sender === "bot") {
+    const feedback = document.createElement("span");
+    feedback.className = "message-feedback";
+    feedback.setAttribute("aria-label", "Rate this response");
+    for (const [value, symbol, label] of [["up", "👍", "Helpful"], ["down", "👎", "Not helpful"]]) {
+      const rateButton = document.createElement("button");
+      rateButton.type = "button";
+      rateButton.className = "feedback-button" + (item.feedback === value ? " selected" : "");
+      rateButton.dataset.rateMessage = value;
+      rateButton.setAttribute("aria-label", label);
+      rateButton.title = label;
+      rateButton.textContent = symbol;
+      feedback.appendChild(rateButton);
+    }
+    meta.appendChild(feedback);
+
     const copyButton = document.createElement("button");
     copyButton.type = "button";
     copyButton.className = "copy-message";
@@ -294,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v1.0");
+    setStatus("Local language engine · v1.1");
   }
 
   renderChat();
@@ -961,8 +977,56 @@ const helpText = [
   "• Brain stats",
   "  Inspect the neural network architecture and training size.",
   "",
+  "• Response feedback",
+  "  Use 👍 or 👎 below an answer. A correction you provide becomes an exact-answer lesson.",
+  "",
   "You can also create, rename, switch, delete, and export chats using the sidebar and chat buttons."
 ].join("\n");
+
+function saveFeedbackCorrection(question, answer) {
+  const previous = knowledge[question];
+  knowledge[question] = answer;
+  if (!saveObject(KNOWLEDGE_KEY, knowledge)) {
+    if (previous === undefined) delete knowledge[question];
+    else knowledge[question] = previous;
+    return false;
+  }
+  return true;
+}
+
+function rateResponse(button) {
+  const row = button.closest(".message-row");
+  const rows = [...chat.querySelectorAll(".message-row")];
+  const rowIndex = rows.indexOf(row);
+  const current = getCurrentChat();
+  const messageIndex = current.messages.length - rows.length + rowIndex;
+  const response = current.messages[messageIndex];
+  const question = current.messages[messageIndex - 1];
+  if (!response || response.sender !== "bot" || !question || question.sender !== "user") return;
+
+  if (button.dataset.rateMessage === "up") {
+    response.feedback = "up";
+    saveChats();
+    renderChat();
+    setStatus("Thanks! Feedback saved on this browser.");
+    return;
+  }
+
+  const correction = window.prompt("What should I have answered instead? This will become an exact-answer lesson.", "");
+  if (correction === null) return;
+  if (!correction.trim()) {
+    window.alert("Please enter a corrected answer, or cancel.");
+    return;
+  }
+  if (!saveFeedbackCorrection(question.text, correction.trim())) {
+    window.alert("I couldn't save that correction. Browser storage may be unavailable.");
+    return;
+  }
+  response.feedback = "down";
+  saveChats();
+  renderChat();
+  addMessage("Thanks for correcting me! I saved that answer as a lesson. If you ask the same question again, I'll use your correction.", "bot");
+}
 
 function generateResponse(message) {
   const text = message.trim();
@@ -1054,6 +1118,12 @@ document.addEventListener("keydown", event => {
 document.getElementById("sidebarScrim").addEventListener("click", closeSidebar);
 
 chat.addEventListener("click", async event => {
+  const rateButton = event.target.closest("[data-rate-message]");
+  if (rateButton) {
+    rateResponse(rateButton);
+    return;
+  }
+
   const copyButton = event.target.closest("[data-copy-message]");
   if (copyButton) {
     const bubble = copyButton.closest(".message-content")?.querySelector(".message-bubble");
@@ -1108,7 +1178,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.0 initialized.",
+  "GlitchLine AI v1.1 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
