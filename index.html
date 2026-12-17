@@ -1,25 +1,25 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090b14">
   <title>GlitchLine AI</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-
   <div class="app">
     <header>
       <div class="logo">GL</div>
       <div>
         <h1>GlitchLine AI</h1>
         <p>Artificial Intelligence</p>
+        <p id="aiId">Generating AI ID...</p>
       </div>
-      <span class="status">● ONLINE</span>
+      <span class="status">● LOCAL AI</span>
     </header>
 
-    <main id="chat">
+    <main id="chat" aria-live="polite" aria-label="Chat messages">
       <div class="message bot">
         Hello! I'm GlitchLine AI.
         <br>
@@ -33,8 +33,9 @@
         type="text"
         placeholder="Message GlitchLine AI..."
         autocomplete="off"
+        aria-label="Message GlitchLine AI"
       >
-      <button id="sendButton">➤</button>
+      <button id="sendButton" type="button" aria-label="Send message">➤</button>
     </footer>
   </div>
 
