@@ -210,15 +210,46 @@ function getAllIntents() {
   return combined;
 }
 
+// ---- Language engine (v0.6) ----
+// Normalize common contractions and word endings so related forms share features.
 function tokenize(text) {
-  return text.toLowerCase().match(/[a-z0-9']+/g) || [];
+  const expanded = text.toLowerCase()
+    .replace(/what's/g, "what is")
+    .replace(/who's/g, "who is")
+    .replace(/how's/g, "how is")
+    .replace(/can't/g, "cannot")
+    .replace(/won't/g, "will not")
+    .replace(/n't\b/g, " not")
+    .replace(/'re\b/g, " are")
+    .replace(/'ve\b/g, " have")
+    .replace(/'ll\b/g, " will")
+    .replace(/'m\b/g, " am");
+
+  return (expanded.match(/[a-z0-9]+/g) || []).map(word => {
+    if (word.length > 5 && word.endsWith("ies")) return word.slice(0, -3) + "y";
+    if (word.length > 6 && word.endsWith("ing")) return word.slice(0, -3);
+    if (word.length > 5 && word.endsWith("ed")) return word.slice(0, -2);
+    if (word.length > 4 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+    return word;
+  }).filter(word => !["um", "uh", "please", "just"].includes(word));
+}
+
+// Give the model single words AND neighboring word pairs.
+// Word pairs help it notice phrases such as "how are" and "your name".
+function extractFeatures(text) {
+  const words = tokenize(text);
+  const features = [...words];
+  for (let i = 0; i < words.length - 1; i++) {
+    features.push(`pair:${words[i]}_${words[i + 1]}`);
+  }
+  return features;
 }
 
 function trainNeuralNetwork() {
   const intents = getAllIntents();
   const labels = Object.keys(intents).filter(name => intents[name].examples.length > 0);
   const vocabulary = [...new Set(labels.flatMap(label =>
-    intents[label].examples.flatMap(tokenize)
+    intents[label].examples.flatMap(extractFeatures)
   ))];
 
   if (labels.length < 2 || vocabulary.length === 0) return null;
@@ -226,7 +257,8 @@ function trainNeuralNetwork() {
   const samples = [];
   for (const label of labels) {
     for (const phrase of intents[label].examples) {
-      const counts = vocabulary.map(word => tokenize(phrase).filter(token => token === word).length);
+      const features = extractFeatures(phrase);
+      const counts = vocabulary.map(word => features.filter(token => token === word).length);
       samples.push({ input: counts, target: labels.indexOf(label) });
     }
   }
@@ -304,8 +336,11 @@ function trainNeuralNetwork() {
 function classifyIntent(message) {
   if (!neuralModel) return null;
   const words = tokenize(message);
-  const inputVector = neuralModel.vocabulary.map(word =>
-    words.filter(token => token === word).length
+  const features = extractFeatures(message);
+  const knownWords = words.filter(word => neuralModel.vocabulary.includes(word)).length;
+  const coverage = words.length ? knownWords / words.length : 0;
+  const inputVector = neuralModel.vocabulary.map(feature =>
+    features.filter(item => item === feature).length
   );
   if (inputVector.every(value => value === 0)) return null;
 
@@ -323,8 +358,14 @@ function classifyIntent(message) {
   const exps = logits.map(value => Math.exp(value - maxLogit));
   const total = exps.reduce((sum, value) => sum + value, 0);
   const probabilities = exps.map(value => value / total);
-  const bestIndex = probabilities.indexOf(Math.max(...probabilities));
-  return {intent: neuralModel.labels[bestIndex], confidence: probabilities[bestIndex]};
+  const ranked = probabilities.map((score, index) => ({intent: neuralModel.labels[index], score}))
+    .sort((a, b) => b.score - a.score);
+  return {
+    intent: ranked[0].intent,
+    confidence: ranked[0].score,
+    margin: ranked[0].score - (ranked[1]?.score || 0),
+    coverage
+  };
 }
 
 function teachIntent(message) {
@@ -375,7 +416,9 @@ function generateResponse(message) {
 
   // The neural network predicts a familiar intent before the older fallback rules.
   const prediction = classifyIntent(text);
-  if (prediction && prediction.confidence >= 0.48) {
+  // The network must have a strong lead and recognize enough of the message.
+  // These are rough model scores, not calibrated real-world probabilities.
+  if (prediction && prediction.confidence >= 0.58 && prediction.margin >= 0.16 && prediction.coverage >= 0.35) {
     const intent = getAllIntents()[prediction.intent];
     if (intent) return intent.response;
   }
@@ -396,7 +439,10 @@ function generateResponse(message) {
     }
   }
 
-  return "I don't know how to answer that yet. Teach me with Teach: question = answer, or save a fact with Remember: topic = detail.";
+  if (prediction) {
+    return "I'm not sure I understood that. I'm still learning language patterns! You can teach me an answer with Teach: question = answer, or train a category with Teach intent: category = response || example 1 | example 2.";
+  }
+  return "I don't recognize enough of those words yet. Teach me with Teach: question = answer, or train a category with Teach intent: category = response || example 1 | example 2.";
 }
 
 function sendMessage() {
@@ -419,4 +465,4 @@ input.addEventListener("keydown", event => {
 });
 
 showSavedConversation();
-console.log("GlitchLine AI v0.5 initialized. Neural network ready:", Boolean(neuralModel), "AI ID:", aiID);
+console.log("GlitchLine AI v0.6 initialized. Language engine and neural network ready:", Boolean(neuralModel), "AI ID:", aiID);
