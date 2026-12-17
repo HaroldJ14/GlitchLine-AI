@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v1.1
+// GlitchLine AI v1.2
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v1.1");
+    setStatus("Local language engine · v1.2");
   }
 
   renderChat();
@@ -529,6 +529,13 @@ function listLessons() {
 const defaultIntents = {
   greeting: {
     response: "Hello! It's nice to talk to you. What's on your mind?",
+    responses: [
+      "Hello! It's nice to talk to you. What's on your mind?",
+      "Hey there! What would you like to chat about?",
+      "Hi! Good to see you here. What's up?",
+      "Hey! How can I help today?",
+      "Greetings! What are we talking about?"
+    ],
     examples: [
       "hello", "hi", "hey", "hello there", "hey there", "good morning",
       "good afternoon", "good evening", "yo", "howdy", "hiya", "hey glitchline"
@@ -536,6 +543,13 @@ const defaultIntents = {
   },
   farewell: {
     response: "Goodbye! I'll keep this conversation saved on this browser. See you next time!",
+    responses: [
+      "Goodbye! I'll keep this conversation saved on this browser. See you next time!",
+      "See you later! This chat will be here when you return.",
+      "Take care! I'll be ready for another chat next time.",
+      "Bye for now! Thanks for stopping by.",
+      "Until next time! Your conversation is saved in this browser."
+    ],
     examples: [
       "bye", "goodbye", "see you later", "talk to you later", "I have to go",
       "see ya", "good night", "catch you later", "I am leaving now", "I am saying goodbye"
@@ -543,6 +557,13 @@ const defaultIntents = {
   },
   positive: {
     response: "Glad to hear it! What would you like to talk about?",
+    responses: [
+      "Glad to hear it! What would you like to talk about?",
+      "That's great! Got anything interesting going on?",
+      "Awesome! What shall we chat about?",
+      "Good to hear! How's your day going?",
+      "Nice! Is there anything you'd like to do?"
+    ],
     examples: [
       "I am good", "I am doing well", "I am great", "I am fine",
       "pretty good", "really good", "doing great", "doing fine",
@@ -552,6 +573,12 @@ const defaultIntents = {
   },
   identity: {
     response: "I'm GlitchLine AI, a browser-based chatbot with a small trainable neural network and a local language engine.",
+    responses: [
+      "I'm GlitchLine AI, a browser-based chatbot with a small trainable neural network and a local language engine.",
+      "I'm GlitchLine AI! I run locally in your browser and use a little neural network to recognize patterns.",
+      "You can call me GlitchLine AI, or GL for short. I'm a local chatbot project!",
+      "I'm GL, a small browser-based AI experiment with lessons, memory, and a neural network."
+    ],
     examples: [
       "what is your name", "who are you", "what are you", "what kind of AI are you",
       "tell me your name", "what should I call you", "are you GlitchLine AI",
@@ -560,6 +587,12 @@ const defaultIntents = {
   },
   capabilities: {
     response: "I can chat, recognize a few language patterns, learn exact answers, remember notes across chats, and keep separate conversations. I'm still a small project, so I won't understand everything!",
+    responses: [
+      "I can chat, recognize a few language patterns, learn exact answers, remember notes across chats, and keep separate conversations. I'm still a small project, so I won't understand everything!",
+      "I can recognize practiced language patterns, save lessons, remember notes, and manage separate chats. I'm still learning, though!",
+      "My features include a small neural network, teachable answers, browser-based memory, and chat history. I can make mistakes!",
+      "I can have simple conversations, learn answers you teach me, and keep notes in this browser. I'm not a full-sized language model."
+    ],
     examples: [
       "what can you do", "what are your abilities", "what are you capable of",
       "how do you help", "what features do you have", "tell me what you can do",
@@ -569,6 +602,13 @@ const defaultIntents = {
   },
   wellbeing: {
     response: "I'm running smoothly! Thanks for asking. How are you?",
+    responses: [
+      "I'm running smoothly! Thanks for asking. How are you?",
+      "All systems seem to be working! How are you doing?",
+      "Doing well in chatbot terms! How's your day going?",
+      "I'm operating normally. Thanks for checking in!",
+      "No glitches detected right now! How about you?"
+    ],
     examples: [
       "how are you", "how are you doing", "are you okay", "how is it going",
       "how are things", "are you doing well", "how are you feeling"
@@ -576,6 +616,13 @@ const defaultIntents = {
   },
   thanks: {
     response: "You're welcome! I'm glad I could help.",
+    responses: [
+      "You're welcome! I'm glad I could help.",
+      "No problem at all!",
+      "Happy to help!",
+      "Anytime! What else is on your mind?",
+      "Of course! Glad that was useful."
+    ],
     examples: [
       "thanks", "thank you", "thanks a lot", "thank you very much",
       "that helped", "I appreciate it", "much appreciated"
@@ -583,6 +630,13 @@ const defaultIntents = {
   },
   apology: {
     response: "No worries! We can keep going.",
+    responses: [
+      "No worries! We can keep going.",
+      "It's okay! What would you like to do next?",
+      "No problem. Everyone makes mistakes!",
+      "That's alright. We're good to continue.",
+      "All good! Let's carry on."
+    ],
     examples: [
       "sorry", "I am sorry", "my bad", "oops", "I made a mistake",
       "please forgive me", "that was an accident"
@@ -590,6 +644,12 @@ const defaultIntents = {
   },
   howwork: {
     response: "I run right in your browser. A small neural network sorts messages into patterns it has practiced, while the language engine cleans up words and phrases. Your chats, lessons, and notes are stored in this browser. I don't connect to a cloud AI model.",
+    responses: [
+      "I run right in your browser. A small neural network sorts messages into patterns it has practiced, while the language engine cleans up words and phrases. Your chats, lessons, and notes are stored in this browser. I don't connect to a cloud AI model.",
+      "My code runs locally in this browser. The neural network matches your message to patterns from its examples, and the language engine helps process the text. I don't use a cloud AI model.",
+      "Under the hood, I use JavaScript, a small trained neural network, and browser storage. The network recognizes practiced patterns; it doesn't generate language like GPT.",
+      "I process messages on this device. My neural network classifies patterns it learned from examples, while lessons and memories are saved in your browser."
+    ],
     examples: [
       "how do you work", "how were you made", "how does your brain work",
       "explain your neural network", "are you online", "do you use the internet",
@@ -879,6 +939,28 @@ function brainStats() {
   ].join("\n");
 }
 
+// Choose a varied response while avoiding the last response used for this intent.
+const LAST_RESPONSE_KEY = "glitchline_last_responses_v1";
+let lastIntentResponses = loadObject(LAST_RESPONSE_KEY);
+
+function getIntentResponse(intentName) {
+  const intent = getAllIntents()[intentName];
+  if (!intent) return "I'm not sure how to respond to that.";
+  const choices = Array.isArray(intent.responses) && intent.responses.length
+    ? intent.responses.filter(item => typeof item === "string" && item.trim())
+    : [];
+  if (!choices.length) return intent.response || "I'm not sure how to respond to that.";
+
+  const previous = lastIntentResponses[intentName];
+  const available = choices.length > 1
+    ? choices.filter(choice => choice !== previous)
+    : choices;
+  const answer = available[Math.floor(Math.random() * available.length)];
+  lastIntentResponses[intentName] = answer;
+  saveObject(LAST_RESPONSE_KEY, lastIntentResponses);
+  return answer;
+}
+
 function teachIntent(message) {
   const instruction = message.slice("teach intent:".length).trim();
   const equals = instruction.indexOf("=");
@@ -1050,7 +1132,7 @@ function generateResponse(message) {
   const directIntent = detectDirectIntent(text);
   if (directIntent) {
     if (directIntent === "help") return helpText;
-    return getAllIntents()[directIntent].response;
+    return getIntentResponse(directIntent);
   }
 
   const prediction = classifyIntent(text);
@@ -1060,7 +1142,7 @@ function generateResponse(message) {
       prediction.margin >= 0.12 &&
       prediction.coverage >= 0.35) {
     const intent = getAllIntents()[prediction.intent];
-    if (intent) return intent.response;
+    if (intent) return getIntentResponse(prediction.intent);
   }
 
   if (/\b(hello|hey|hi)\b/.test(lower)) return getAllIntents().greeting.response;
@@ -1178,7 +1260,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.1 initialized.",
+  "GlitchLine AI v1.2 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
