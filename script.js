@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v1.3");
+    setStatus("Wikipedia + local language engine · v1.5");
   }
 
   renderChat();
@@ -426,6 +426,83 @@ function normalizeQuestion(text) {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---- Wikipedia knowledge source ----
+// Wikipedia is an optional live source. Retrieved summaries are cached locally;
+// they are not treated as neural-network training data or guaranteed facts.
+const WIKI_CACHE_KEY = "glitchline_wikipedia_cache_v1";
+let wikipediaCache = loadObject(WIKI_CACHE_KEY);
+const WIKI_CACHE_LIMIT = 100;
+
+function wikipediaQueryFromMessage(message) {
+  const raw = message.trim();
+  const explicit = raw.match(/^(?:search wikipedia|wikipedia)\s*:\s*(.+)$/i);
+  if (explicit) return explicit[1].trim();
+
+  if (/^(what are you|who are you|what is your name|what can you do|how do you work)\??$/i.test(raw)) return null;
+  if (/^(define\s*:|meaning of |what does .+ mean|what is the meaning of |synonyms\s*:|learn word:|teach:|teach intent:|remember:|recall:|forget:)/i.test(raw)) return null;
+
+  const patterns = [
+    /^(?:who is|who was|who were|what is|what was|what are|where is|where was|where are|when did|when was|when were|why is|why was|how does|how do|how did|tell me about|explain)\s+(.+?)\??$/i
+  ];
+  for (const pattern of patterns) {
+    const match = raw.match(pattern);
+    if (match && match[1].trim().length >= 2) return match[1].trim();
+  }
+  return null;
+}
+
+async function searchWikipedia(message) {
+  const query = wikipediaQueryFromMessage(message);
+  if (!query) return null;
+  if (query.length > 180) return "That Wikipedia search is a little too long. Try a shorter topic.";
+
+  const cacheKey = normalizeQuestion(query);
+  if (wikipediaCache[cacheKey]) {
+    const saved = wikipediaCache[cacheKey];
+    return saved.title + "\\n" + saved.extract + "\\n\\nSource: " + saved.url + "\\n(Cached from Wikipedia.)";
+  }
+
+  setStatus("Searching Wikipedia…");
+  try {
+    const searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
+      encodeURIComponent(query) + "&format=json&origin=*&srlimit=1";
+    const searchResponse = await fetch(searchUrl, {headers: {"Accept": "application/json"}});
+    if (!searchResponse.ok) throw new Error("Wikipedia search returned " + searchResponse.status);
+    const searchData = await searchResponse.json();
+    const page = searchData.query && searchData.query.search && searchData.query.search[0];
+    if (!page) return 'I could not find a Wikipedia article for "' + query + '". Try a different search phrase.';
+
+    const summaryUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(page.title.replace(/ /g, "_"));
+    const summaryResponse = await fetch(summaryUrl, {headers: {"Accept": "application/json"}});
+    if (!summaryResponse.ok) throw new Error("Wikipedia summary returned " + summaryResponse.status);
+    const summary = await summaryResponse.json();
+    const extract = summary.extract || page.snippet.replace(/<[^>]*>/g, "");
+    const title = summary.title || page.title;
+    const url = (summary.content_urls && summary.content_urls.desktop && summary.content_urls.desktop.page) ||
+      "https://en.wikipedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"));
+
+    const entry = {title, extract, url, savedAt: Date.now()};
+    wikipediaCache[cacheKey] = entry;
+    const keys = Object.keys(wikipediaCache);
+    if (keys.length > WIKI_CACHE_LIMIT) {
+      keys.sort((a, b) => (wikipediaCache[a].savedAt || 0) - (wikipediaCache[b].savedAt || 0));
+      for (const oldKey of keys.slice(0, keys.length - WIKI_CACHE_LIMIT)) delete wikipediaCache[oldKey];
+    }
+    saveObject(WIKI_CACHE_KEY, wikipediaCache);
+    return title + "\\n" + extract + "\\n\\nSource: " + url + "\\n(Wikipedia summary. Check the article for more detail.)";
+  } catch (error) {
+    console.warn("Wikipedia lookup failed.", error);
+    return "I couldn't reach Wikipedia right now. Check your internet connection and try again. My normal local features still work.";
+  } finally {
+    setStatus("Wikipedia + local language engine · v1.5");
+  }
+}
+
+function wikipediaStats() {
+  return "I've cached " + Object.keys(wikipediaCache).length +
+    " Wikipedia summaries in this browser. They are saved locally and can be refreshed by clearing this browser's site data.";
 }
 
 // ---- Built-in and user-taught dictionary ----
@@ -1190,6 +1267,15 @@ const helpText = [
   "• Learn word: word = definition",
   "  Add a word to your personal dictionary.",
   "",
+  "• Search Wikipedia: topic",
+  "  Search Wikipedia for a topic and retrieve a short summary with a source link.",
+  "",
+  "• Who is / What is / Tell me about…",
+  "  Ask a factual question to try a Wikipedia lookup.",
+  "",
+  "• Wikipedia stats",
+  "  See how many article summaries are cached in this browser.",
+  "",
   "• Dictionary stats",
   "  See how many words I know.",
   "",
@@ -1248,6 +1334,7 @@ function generateResponse(message) {
   const text = message.trim();
   const lower = text.toLowerCase();
 
+  if (/^wikipedia stats$/i.test(text)) return wikipediaStats();
   if (lower.startsWith("learn word:")) return learnDictionaryWord(text);
   if (/^(dictionary stats|word count)$/i.test(text)) return dictionaryStats();
   const dictionaryAnswer = dictionaryLookup(text);
@@ -1366,14 +1453,20 @@ chat.addEventListener("click", async event => {
   }
 });
 
-function sendMessage() {
+async function sendMessage() {
   const message = input.value.trim();
   if (!message) return;
 
   addMessage(message, "user");
   input.value = "";
   input.style.height = "auto";
-  const response = generateResponse(message);
+  let response;
+  const wikiQuery = wikipediaQueryFromMessage(message);
+  if (wikiQuery) {
+    response = await searchWikipedia(message);
+  } else {
+    response = generateResponse(message);
+  }
   addMessage(response, "bot");
   input.focus();
 }
@@ -1398,7 +1491,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.4 initialized.",
+  "GlitchLine AI v1.5 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
