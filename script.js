@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v1.3
+// GlitchLine AI v1.4
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -426,6 +426,79 @@ function normalizeQuestion(text) {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+// ---- Built-in and user-taught dictionary ----
+const DICTIONARY_KEY = "glitchline_dictionary_v1";
+let customDictionary = loadObject(DICTIONARY_KEY);
+const builtInDictionary = window.GL_DICTIONARY || {};
+
+function normalizeWord(word) {
+  return String(word || "").toLowerCase().trim()
+    .replace(/^[^a-z0-9'-]+|[^a-z0-9'-]+$/g, "")
+    .replace(/[’]/g, "'");
+}
+
+function getDictionaryEntry(word) {
+  const key = normalizeWord(word);
+  if (!key) return null;
+  const custom = customDictionary[key];
+  const builtIn = builtInDictionary[key];
+  return custom || builtIn || null;
+}
+
+function dictionaryLookup(message) {
+  const raw = message.trim();
+  let word = "";
+  let mode = "definition";
+  let match = raw.match(/^define\s*:\s*(.+)$/i);
+  if (!match) match = raw.match(/^meaning\s+of\s+(.+?)\??$/i);
+  if (!match) match = raw.match(/^what\s+does\s+(.+?)\s+mean\??$/i);
+  if (!match) match = raw.match(/^what\s+is\s+the\s+meaning\s+of\s+(.+?)\??$/i);
+  if (!match) {
+    match = raw.match(/^synonyms\s*:\s*(.+)$/i);
+    if (match) mode = "synonyms";
+  }
+  if (!match) return null;
+  word = normalizeWord(match[1]);
+  const entry = getDictionaryEntry(word);
+  if (!entry) {
+    return 'I do not have "' + word + '" in my dictionary yet. Teach me with: Learn word: ' + word + ' = definition';
+  }
+  if (mode === "synonyms") {
+    const synonyms = Array.isArray(entry[2]) ? entry[2] : [];
+    return synonyms.length
+      ? "Some words similar to " + word + " are: " + synonyms.join(", ") + "."
+      : 'I do not have synonyms saved for "' + word + '".';
+  }
+  return word + " (" + entry[1] + "): " + entry[0] +
+    (entry[2] && entry[2].length ? "\\nSimilar words: " + entry[2].join(", ") : "");
+}
+
+function learnDictionaryWord(message) {
+  const instruction = message.slice("learn word:".length).trim();
+  const separator = instruction.indexOf("=");
+  if (separator < 1) return "Teaching format: Learn word: word = definition";
+  const word = normalizeWord(instruction.slice(0, separator));
+  const definition = instruction.slice(separator + 1).trim();
+  if (!word || !definition) return "Please provide both a word and its definition.";
+  if (word.length > 50 || definition.length > 500) return "Please keep the word under 50 characters and its definition under 500.";
+  const previous = customDictionary[word];
+  const builtIn = builtInDictionary[word];
+  const partOfSpeech = builtIn ? builtIn[1] : "user-defined";
+  customDictionary[word] = [definition, partOfSpeech, []];
+  if (!saveObject(DICTIONARY_KEY, customDictionary)) {
+    if (previous === undefined) delete customDictionary[word];
+    else customDictionary[word] = previous;
+    return "I could not save that word. Browser storage may be unavailable.";
+  }
+  return 'I added "' + word + '" to my dictionary!';
+}
+
+function dictionaryStats() {
+  return "My starter dictionary contains " + Object.keys(builtInDictionary).length +
+    " built-in words. You have taught me " + Object.keys(customDictionary).length +
+    " additional or updated words in this browser.";
 }
 
 function teachAI(message) {
@@ -1108,6 +1181,18 @@ const helpText = [
   "• Brain stats",
   "  Inspect the neural network architecture and training size.",
   "",
+  "• Define: word / What does word mean?",
+  "  Look up a word in my built-in dictionary.",
+  "",
+  "• Synonyms: word",
+  "  Find similar words.",
+  "",
+  "• Learn word: word = definition",
+  "  Add a word to your personal dictionary.",
+  "",
+  "• Dictionary stats",
+  "  See how many words I know.",
+  "",
   "• Response feedback",
   "  Use 👍 or 👎 below an answer. A correction you provide becomes an exact-answer lesson.",
   "",
@@ -1163,6 +1248,10 @@ function generateResponse(message) {
   const text = message.trim();
   const lower = text.toLowerCase();
 
+  if (lower.startsWith("learn word:")) return learnDictionaryWord(text);
+  if (/^(dictionary stats|word count)$/i.test(text)) return dictionaryStats();
+  const dictionaryAnswer = dictionaryLookup(text);
+  if (dictionaryAnswer !== null) return dictionaryAnswer;
   if (lower.startsWith("teach intent:")) return teachIntent(text);
   if (lower.startsWith("teach:")) return teachAI(text);
   if (lower.startsWith("remember:")) return rememberFact(text);
@@ -1309,7 +1398,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.3 initialized.",
+  "GlitchLine AI v1.4 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
