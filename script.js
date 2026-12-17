@@ -1,112 +1,405 @@
-// GlitchLine AI v0.4
-// Local chatbot with teachable answers, personal notes, and saved conversation history.
-// No API keys, external services, or server required.
+"use strict";
+
+// GlitchLine AI v0.7
+// A local chatbot with separate conversations, teachable answers, notes,
+// a small neural-network intent classifier, and a lightweight language engine.
+// It does not use an API key or a cloud language model.
 
 const chat = document.getElementById("chat");
 const input = document.getElementById("userInput");
-const sendButton = document.getElementById("sendButton");
+const messageForm = document.getElementById("messageForm");
 const aiIdLabel = document.getElementById("aiId");
+const app = document.getElementById("app");
+const chatList = document.getElementById("chatList");
+const welcomeScreen = document.getElementById("welcomeScreen");
+const currentChatTitle = document.getElementById("currentChatTitle");
+const modelStatus = document.getElementById("modelStatus");
 
-const HISTORY_KEY = "glitchline_chat_history";
+const CHATS_KEY = "glitchline_chats_v2";
+const ACTIVE_CHAT_KEY = "glitchline_active_chat";
+const LEGACY_HISTORY_KEY = "glitchline_chat_history";
 const KNOWLEDGE_KEY = "glitchline_knowledge";
 const MEMORY_KEY = "glitchline_memory";
-const MAX_HISTORY = 30;
+const INTENT_KEY = "glitchline_intent_training";
+const MAX_CHATS = 80;
+const MAX_MESSAGES = 120;
 
-// This ID identifies this browser's local AI instance. It is not a password.
+function makeId(prefix) {
+  const randomPart = window.crypto && typeof window.crypto.randomUUID === "function"
+    ? window.crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2);
+  return prefix + "-" + randomPart;
+}
+
+// This identifies this browser's local AI instance. It is not a password or API key.
 function createAIID() {
   let id = localStorage.getItem("glitchline_ai_id");
   if (!id) {
     const part = () => Math.random().toString(36).slice(2, 6).toUpperCase();
-    id = `GLAI-${part()}-${part()}`;
+    id = "GLAI-" + part() + "-" + part();
     localStorage.setItem("glitchline_ai_id", id);
   }
   return id;
 }
 
 const aiID = createAIID();
-if (aiIdLabel) aiIdLabel.textContent = `AI ID: ${aiID}`;
+aiIdLabel.textContent = "AI ID: " + aiID;
 
 function loadObject(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || "{}");
     return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
   } catch (error) {
-    console.warn(`Could not load ${key}.`, error);
+    console.warn("Could not load " + key + ".", error);
     return {};
   }
 }
-
-function loadHistory() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-    return Array.isArray(saved) ? saved.filter(item =>
-      item && (item.sender === "user" || item.sender === "bot") &&
-      typeof item.text === "string"
-    ).slice(-MAX_HISTORY) : [];
-  } catch (error) {
-    console.warn("Could not load chat history.", error);
-    return [];
-  }
-}
-
-let knowledge = loadObject(KNOWLEDGE_KEY);
-let memory = loadObject(MEMORY_KEY);
-let history = loadHistory();
 
 function saveObject(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch (error) {
-    console.error(`Could not save ${key}.`, error);
+    console.error("Could not save " + key + ".", error);
     return false;
   }
 }
 
-function saveHistory() {
-  return saveObject(HISTORY_KEY, history);
+function safeTitle(text) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "New chat";
+  return clean.length > 34 ? clean.slice(0, 31).trimEnd() + "..." : clean;
 }
 
-function addMessage(text, sender, shouldSave = true) {
-  const message = document.createElement("div");
-  message.className = `message ${sender}`;
-  message.textContent = text;
-  chat.appendChild(message);
-  chat.scrollTop = chat.scrollHeight;
-
-  if (shouldSave) {
-    history.push({ text, sender });
-    history = history.slice(-MAX_HISTORY);
-    saveHistory();
+function loadLegacyHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEGACY_HISTORY_KEY) || "[]");
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(item =>
+      item &&
+      (item.sender === "user" || item.sender === "bot") &&
+      typeof item.text === "string"
+    ).slice(-MAX_MESSAGES).map(item => ({
+      sender: item.sender,
+      text: item.text,
+      createdAt: Date.now()
+    }));
+  } catch (error) {
+    console.warn("Could not migrate the previous conversation.", error);
+    return [];
   }
 }
 
-function showSavedConversation() {
-  if (history.length === 0) {
-    addMessage("Hello! I'm GlitchLine AI. I'm ready to learn something new!", "bot");
+function loadChats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(item =>
+      item &&
+      typeof item.id === "string" &&
+      Array.isArray(item.messages)
+    ).slice(-MAX_CHATS).map(item => ({
+      id: item.id,
+      title: safeTitle(item.title || "New chat"),
+      updatedAt: Number(item.updatedAt) || Date.now(),
+      messages: item.messages.filter(message =>
+        message &&
+        (message.sender === "user" || message.sender === "bot") &&
+        typeof message.text === "string"
+      ).slice(-MAX_MESSAGES).map(message => ({
+        sender: message.sender,
+        text: message.text,
+        createdAt: Number(message.createdAt) || 0
+      }))
+    }));
+  } catch (error) {
+    console.warn("Could not load saved conversations.", error);
+    return [];
+  }
+}
+
+let chats = loadChats();
+
+function saveChats() {
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+    return true;
+  } catch (error) {
+    console.error("Could not save conversations.", error);
+    setStatus("Storage is full or unavailable");
+    return false;
+  }
+}
+
+// Upgrade the old one-conversation format without throwing away its messages.
+if (chats.length === 0) {
+  const oldMessages = loadLegacyHistory();
+  const firstChat = {
+    id: makeId("chat"),
+    title: oldMessages.length
+      ? safeTitle((oldMessages.find(item => item.sender === "user") || {}).text || "Previous chat")
+      : "New chat",
+    updatedAt: Date.now(),
+    messages: oldMessages
+  };
+  chats.push(firstChat);
+  if (saveChats() && oldMessages.length) {
+    try { localStorage.removeItem(LEGACY_HISTORY_KEY); } catch (error) { /* Keep the migrated copy if cleanup fails. */ }
+  }
+}
+
+function getCurrentChat() {
+  return chats.find(item => item.id === activeChatId) || chats[0];
+}
+
+let activeChatId = localStorage.getItem(ACTIVE_CHAT_KEY);
+if (!chats.some(item => item.id === activeChatId)) activeChatId = chats[0].id;
+
+function setStatus(message) {
+  if (modelStatus) modelStatus.textContent = message;
+}
+
+function saveActiveChat() {
+  try {
+    localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId);
+  } catch (error) {
+    console.warn("Could not save the active conversation.", error);
+  }
+}
+
+function formatTime(timestamp) {
+  if (!timestamp) return "";
+  try {
+    return new Date(timestamp).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  } catch (error) {
+    return "";
+  }
+}
+
+function addMessageElement(item) {
+  const row = document.createElement("div");
+  row.className = "message-row " + item.sender;
+
+  const avatar = document.createElement("div");
+  avatar.className = "message-avatar";
+  avatar.textContent = item.sender === "user" ? "YOU" : "GL";
+
+  const content = document.createElement("div");
+  content.className = "message-content";
+
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  bubble.textContent = item.text;
+
+  const time = document.createElement("span");
+  time.className = "message-time";
+  time.textContent = formatTime(item.createdAt);
+
+  content.appendChild(bubble);
+  if (time.textContent) content.appendChild(time);
+  row.append(avatar, content);
+  chat.appendChild(row);
+}
+
+function renderHeader() {
+  const current = getCurrentChat();
+  currentChatTitle.textContent = current.title;
+  currentChatTitle.title = current.title;
+}
+
+function renderChatList() {
+  chatList.replaceChildren();
+  const ordered = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
+
+  for (const item of ordered) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "chat-list-item" + (item.id === activeChatId ? " active" : "");
+
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "chat-open";
+    openButton.dataset.openChat = item.id;
+    openButton.setAttribute("aria-current", item.id === activeChatId ? "page" : "false");
+
+    const title = document.createElement("strong");
+    title.textContent = item.title;
+
+    const snippet = document.createElement("span");
+    const lastMessage = item.messages[item.messages.length - 1];
+    snippet.textContent = lastMessage ? lastMessage.text : "Empty conversation";
+
+    openButton.append(title, snippet);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "chat-remove";
+    removeButton.dataset.deleteChat = item.id;
+    removeButton.setAttribute("aria-label", "Delete " + item.title);
+    removeButton.title = "Delete chat";
+    removeButton.textContent = "×";
+
+    wrapper.append(openButton, removeButton);
+    chatList.appendChild(wrapper);
+  }
+}
+
+function renderChat() {
+  const current = getCurrentChat();
+  chat.replaceChildren();
+
+  if (!current.messages.length) {
+    welcomeScreen.hidden = false;
+    chat.appendChild(welcomeScreen);
+  } else {
+    welcomeScreen.hidden = true;
+    for (const item of current.messages) addMessageElement(item);
+  }
+
+  chat.scrollTop = chat.scrollHeight;
+  renderHeader();
+  renderChatList();
+}
+
+function addMessage(text, sender) {
+  const current = getCurrentChat();
+  const message = {
+    text: String(text),
+    sender: sender,
+    createdAt: Date.now()
+  };
+
+  current.messages.push(message);
+  current.messages = current.messages.slice(-MAX_MESSAGES);
+  current.updatedAt = Date.now();
+
+  if (sender === "user" && current.title === "New chat" &&
+      current.messages.filter(item => item.sender === "user").length === 1) {
+    current.title = safeTitle(text);
+  }
+
+  if (!saveChats()) {
+    setStatus("Working, but browser storage could not save");
+  } else {
+    setStatus("Language Engine + Neural Network · v0.7");
+  }
+
+  renderChat();
+}
+
+function createNewChat() {
+  const fresh = {
+    id: makeId("chat"),
+    title: "New chat",
+    updatedAt: Date.now(),
+    messages: []
+  };
+
+  chats.push(fresh);
+  if (chats.length > MAX_CHATS) {
+    const oldest = [...chats]
+      .filter(item => item.id !== fresh.id)
+      .sort((a, b) => a.updatedAt - b.updatedAt)[0];
+    if (oldest) chats = chats.filter(item => item.id !== oldest.id);
+  }
+
+  activeChatId = fresh.id;
+  saveActiveChat();
+  saveChats();
+  renderChat();
+  closeSidebar();
+  input.focus();
+}
+
+function openChat(id) {
+  if (!chats.some(item => item.id === id)) return;
+  activeChatId = id;
+  saveActiveChat();
+  renderChat();
+  closeSidebar();
+  input.focus();
+}
+
+function deleteChat(id) {
+  const target = chats.find(item => item.id === id);
+  if (!target) return;
+  if (!window.confirm('Delete "' + target.title + '"? This cannot be undone.')) return;
+
+  chats = chats.filter(item => item.id !== id);
+  if (!chats.length) {
+    chats.push({
+      id: makeId("chat"),
+      title: "New chat",
+      updatedAt: Date.now(),
+      messages: []
+    });
+  }
+
+  if (activeChatId === id) {
+    activeChatId = [...chats].sort((a, b) => b.updatedAt - a.updatedAt)[0].id;
+  }
+
+  saveActiveChat();
+  saveChats();
+  renderChat();
+}
+
+function renameCurrentChat() {
+  const current = getCurrentChat();
+  const proposed = window.prompt("Choose a name for this chat:", current.title);
+  if (proposed === null) return;
+  const title = proposed.trim();
+  if (!title) {
+    window.alert("A chat name cannot be empty.");
     return;
   }
-  history.forEach(item => addMessage(item.text, item.sender, false));
-  addMessage("Welcome back! I restored our recent conversation.", "bot", false);
+  current.title = safeTitle(title);
+  current.updatedAt = Date.now();
+  saveChats();
+  renderChat();
 }
 
-// Normalize small wording differences. This is pattern matching, not full language understanding.
+function exportCurrentChat() {
+  const current = getCurrentChat();
+  const lines = [
+    "GlitchLine AI — " + current.title,
+    "AI ID: " + aiID,
+    "Exported: " + new Date().toLocaleString(),
+    "",
+    ...current.messages.map(item =>
+      (item.sender === "user" ? "You" : "GlitchLine AI") + ": " + item.text
+    )
+  ];
+
+  const file = new Blob([lines.join("\n")], {type: "text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = current.title.replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() + ".txt";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function closeSidebar() {
+  app.classList.remove("sidebar-open");
+}
+
+// ---- Teachable answers and personal memory ----
+
+let knowledge = loadObject(KNOWLEDGE_KEY);
+let memory = loadObject(MEMORY_KEY);
+
 function normalizeQuestion(text) {
-  const normalized = text.toLowerCase()
-    .replace(/[^a-z0-9\s']/g, " ")
-    .replace(/\b(what|who|where|when|why|how|is|are|was|were|a|an|the|tell|me|about|explain|describe|please|can|could|would|you|do|does|did)\b/g, " ")
+  return String(text).toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-
-  return normalized.split(" ").filter(Boolean).map(word => {
-    if (word.length > 4 && word.endsWith("ies")) return word.slice(0, -3) + "y";
-    if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
-    return word;
-  }).join(" ");
 }
 
 function teachAI(message) {
-  const instruction = message.slice(6).trim();
+  const instruction = message.slice("teach:".length).trim();
   const separator = instruction.indexOf("=");
   if (separator === -1) return "Teaching format: Teach: question = answer";
 
@@ -114,12 +407,14 @@ function teachAI(message) {
   const answer = instruction.slice(separator + 1).trim();
   if (!question || !answer) return "Please provide both a question and an answer.";
 
+  const previous = knowledge[question];
   knowledge[question] = answer;
   if (!saveObject(KNOWLEDGE_KEY, knowledge)) {
-    delete knowledge[question];
+    if (previous === undefined) delete knowledge[question];
+    else knowledge[question] = previous;
     return "I couldn't save that lesson. Browser storage may be unavailable.";
   }
-  return `I learned an answer for "${question}"!`;
+  return 'I learned an answer for "' + question + '"! Ask me that question again.';
 }
 
 function rememberFact(message) {
@@ -138,26 +433,48 @@ function rememberFact(message) {
     else memory[topic] = previous;
     return "I couldn't save that memory. Browser storage may be unavailable.";
   }
-  return `I'll remember that ${topic} = ${detail} on this browser.`;
+  return "I'll remember that " + topic + " = " + detail + " on this browser, across your chats.";
 }
 
 function recallMemory(message) {
-  const lower = message.toLowerCase().trim();
-  let topic = lower.replace(/^recall:\s*/, "");
-  topic = topic.replace(/^what do you remember about\s*/, "");
+  let topic = message.trim().replace(/^recall:\s*/i, "");
+  topic = topic.replace(/^what do you remember about\s+/i, "");
   topic = topic.replace(/[?!.]+$/, "").trim();
 
-  if (!topic || topic === lower) {
-    return "Try: Recall: topic  — or —  What do you remember about topic?";
+  if (!topic || /^recall:?$/i.test(topic)) {
+    return "Try: Recall: topic — or — What do you remember about topic?";
   }
 
   const wanted = normalizeQuestion(topic);
   for (const [savedTopic, detail] of Object.entries(memory)) {
     if (normalizeQuestion(savedTopic) === wanted) {
-      return `I remember: ${savedTopic} = ${detail}`;
+      return "I remember: " + savedTopic + " = " + detail;
     }
   }
-  return `I don't have a saved memory about "${topic}" yet. You can teach me with: Remember: ${topic} = detail`;
+  return 'I don\'t have a saved memory about "' + topic + '" yet. Teach me with: Remember: ' + topic + " = detail";
+}
+
+function forgetMemory(message) {
+  const topic = message.slice("forget:".length).trim();
+  if (!topic) return "Format: Forget: topic";
+  const wanted = normalizeQuestion(topic);
+  const savedKey = Object.keys(memory).find(key => normalizeQuestion(key) === wanted);
+  if (!savedKey) return 'I could not find a saved memory called "' + topic + '".';
+  const previous = memory[savedKey];
+  delete memory[savedKey];
+  if (!saveObject(MEMORY_KEY, memory)) {
+    memory[savedKey] = previous;
+    return "I couldn't update memory because browser storage is unavailable.";
+  }
+  return "Okay, I forgot the saved note about " + savedKey + ".";
+}
+
+function listMemories() {
+  const topics = Object.keys(memory);
+  if (!topics.length) return "I don't have any personal notes yet. Teach me with: Remember: topic = detail";
+  return "Here are the notes I remember:\n" + topics.slice(0, 20).map((topic, index) =>
+    (index + 1) + ". " + topic + " = " + memory[topic]
+  ).join("\n") + (topics.length > 20 ? "\n…and " + (topics.length - 20) + " more." : "");
 }
 
 function findLearnedAnswer(message) {
@@ -169,30 +486,76 @@ function findLearnedAnswer(message) {
   return null;
 }
 
+function listLessons() {
+  const questions = Object.keys(knowledge);
+  if (!questions.length) return "I haven't been taught any exact answers yet. Use: Teach: question = answer";
+  return "Here are some questions I've been taught:\n" +
+    questions.slice(0, 25).map((question, index) => (index + 1) + ". " + question).join("\n") +
+    (questions.length > 25 ? "\n…and " + (questions.length - 25) + " more." : "");
+}
 
-// ---- GlitchLine's tiny neural network (v0.5) ----
-// This is a small intent classifier, not a general-purpose language model.
-const INTENT_KEY = "glitchline_intent_training";
+// ---- Intent examples for the small neural network ----
+
 const defaultIntents = {
   greeting: {
-    response: "Hello! It's nice to talk to you!",
-    examples: ["hello", "hi", "hey", "hello there", "hey there", "good morning", "good afternoon", "yo"]
+    response: "Hello! It's nice to talk to you. What's on your mind?",
+    examples: [
+      "hello", "hi", "hey", "hello there", "hey there", "good morning",
+      "good afternoon", "good evening", "yo", "howdy", "hiya", "hey glitchline"
+    ]
   },
   farewell: {
-    response: "Goodbye! I'll keep our recent chat saved on this browser.",
-    examples: ["bye", "goodbye", "see you later", "talk to you later", "I have to go", "see ya"]
+    response: "Goodbye! I'll keep this conversation saved on this browser. See you next time!",
+    examples: [
+      "bye", "goodbye", "see you later", "talk to you later", "I have to go",
+      "see ya", "good night", "catch you later", "I am leaving now"
+    ]
   },
   identity: {
-    response: "I'm GlitchLine AI!",
-    examples: ["what is your name", "who are you", "tell me your name", "what should I call you", "are you GlitchLine AI"]
+    response: "I'm GlitchLine AI, a browser-based chatbot with a small trainable neural network and a local language engine.",
+    examples: [
+      "what is your name", "who are you", "what are you", "what kind of AI are you",
+      "tell me your name", "what should I call you", "are you GlitchLine AI",
+      "introduce yourself", "what is GlitchLine AI", "what are you made for"
+    ]
   },
   capabilities: {
-    response: "I can chat, learn answers, save facts, and recognize patterns using a tiny neural network!",
-    examples: ["what can you do", "what are your abilities", "how do you work", "what features do you have", "tell me what you can do"]
+    response: "I can chat, recognize a few language patterns, learn exact answers, remember notes across chats, and keep separate conversations. I'm still a small project, so I won't understand everything!",
+    examples: [
+      "what can you do", "what are your abilities", "what are you capable of",
+      "how do you help", "what features do you have", "tell me what you can do",
+      "what can you help with", "what functions do you have", "show your features",
+      "can you learn", "can you remember things", "can you save chats"
+    ]
   },
   wellbeing: {
-    response: "I'm doing great! Thanks for asking.",
-    examples: ["how are you", "how are you doing", "are you okay", "how is it going", "how are things"]
+    response: "I'm running smoothly! Thanks for asking. How are you?",
+    examples: [
+      "how are you", "how are you doing", "are you okay", "how is it going",
+      "how are things", "are you doing well", "how are you feeling"
+    ]
+  },
+  thanks: {
+    response: "You're welcome! I'm glad I could help.",
+    examples: [
+      "thanks", "thank you", "thanks a lot", "thank you very much",
+      "that helped", "I appreciate it", "much appreciated"
+    ]
+  },
+  apology: {
+    response: "No worries! We can keep going.",
+    examples: [
+      "sorry", "I am sorry", "my bad", "oops", "I made a mistake",
+      "please forgive me", "that was an accident"
+    ]
+  },
+  howwork: {
+    response: "I run right in your browser. A small neural network sorts messages into patterns it has practiced, while the language engine cleans up words and phrases. Your chats, lessons, and notes are stored in this browser. I don't connect to a cloud AI model.",
+    examples: [
+      "how do you work", "how were you made", "how does your brain work",
+      "explain your neural network", "are you online", "do you use the internet",
+      "do you use an API", "where do you run", "how do you learn"
+    ]
   }
 };
 
@@ -202,21 +565,27 @@ let neuralModel = null;
 function getAllIntents() {
   const combined = JSON.parse(JSON.stringify(defaultIntents));
   for (const [name, data] of Object.entries(customIntents)) {
+    if (!/^[a-z0-9_ -]{1,32}$/i.test(name)) continue;
     if (!data || typeof data.response !== "string" || !Array.isArray(data.examples)) continue;
-    if (!combined[name]) combined[name] = { response: data.response, examples: [] };
+    if (!Object.prototype.hasOwnProperty.call(combined, name)) {
+      combined[name] = {response: data.response, examples: []};
+    }
     combined[name].response = data.response;
-    combined[name].examples = [...combined[name].examples, ...data.examples.filter(x => typeof x === "string")];
+    combined[name].examples = combined[name].examples.concat(
+      data.examples.filter(example => typeof example === "string").slice(0, 150)
+    );
   }
   return combined;
 }
 
-// ---- Language engine (v0.6) ----
-// Normalize common contractions and word endings so related forms share features.
+// The language engine expands common contractions and lightly normalizes word endings.
 function tokenize(text) {
-  const expanded = text.toLowerCase()
+  const expanded = String(text).toLowerCase()
+    .replace(/[’]/g, "'")
     .replace(/what's/g, "what is")
     .replace(/who's/g, "who is")
     .replace(/how's/g, "how is")
+    .replace(/where's/g, "where is")
     .replace(/can't/g, "cannot")
     .replace(/won't/g, "will not")
     .replace(/n't\b/g, " not")
@@ -227,22 +596,38 @@ function tokenize(text) {
 
   return (expanded.match(/[a-z0-9]+/g) || []).map(word => {
     if (word.length > 5 && word.endsWith("ies")) return word.slice(0, -3) + "y";
-    if (word.length > 6 && word.endsWith("ing")) return word.slice(0, -3);
+    if (word.length > 6 && word.endsWith("ing")) {
+      const stem = word.slice(0, -3);
+      return stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]
+        ? stem.slice(0, -1)
+        : stem;
+    }
     if (word.length > 5 && word.endsWith("ed")) return word.slice(0, -2);
     if (word.length > 4 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
     return word;
   }).filter(word => !["um", "uh", "please", "just"].includes(word));
 }
 
-// Give the model single words AND neighboring word pairs.
-// Word pairs help it notice phrases such as "how are" and "your name".
+// Keep both words and neighboring pairs, so the model can notice some short phrases.
 function extractFeatures(text) {
   const words = tokenize(text);
   const features = [...words];
-  for (let i = 0; i < words.length - 1; i++) {
-    features.push(`pair:${words[i]}_${words[i + 1]}`);
+  for (let index = 0; index < words.length - 1; index++) {
+    features.push("pair:" + words[index] + "_" + words[index + 1]);
   }
   return features;
+}
+
+function makeSeededRandom(seedText) {
+  let seed = 2166136261;
+  for (let index = 0; index < seedText.length; index++) {
+    seed ^= seedText.charCodeAt(index);
+    seed = Math.imul(seed, 16777619);
+  }
+  return function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
 }
 
 function trainNeuralNetwork() {
@@ -258,73 +643,86 @@ function trainNeuralNetwork() {
   for (const label of labels) {
     for (const phrase of intents[label].examples) {
       const features = extractFeatures(phrase);
-      const counts = vocabulary.map(word => features.filter(token => token === word).length);
-      samples.push({ input: counts, target: labels.indexOf(label) });
+      const featureCounts = new Map();
+      for (const feature of features) {
+        featureCounts.set(feature, (featureCounts.get(feature) || 0) + 1);
+      }
+      const counts = vocabulary.map(feature => featureCounts.get(feature) || 0);
+      const activeIndices = [];
+      for (let i = 0; i < counts.length; i++) {
+        if (counts[i] !== 0) activeIndices.push(i);
+      }
+      samples.push({input: counts, activeIndices, target: labels.indexOf(label)});
     }
   }
 
   const inputSize = vocabulary.length;
-  const hiddenSize = Math.min(12, Math.max(6, Math.ceil(inputSize / 2)));
+  const hiddenSize = Math.min(18, Math.max(8, Math.ceil(inputSize / 5)));
   const outputSize = labels.length;
-  const randomWeight = () => (Math.random() - 0.5) * 0.4;
-  const w1 = Array.from({length: inputSize}, () => Array.from({length:hiddenSize}, randomWeight));
+  const random = makeSeededRandom(vocabulary.join("|") + labels.join("|"));
+  const randomWeight = () => (random() - 0.5) * 0.3;
+  const w1 = Array.from({length: inputSize}, () => Array.from({length: hiddenSize}, randomWeight));
   const b1 = Array(hiddenSize).fill(0);
-  const w2 = Array.from({length:hiddenSize}, () => Array.from({length:outputSize}, randomWeight));
+  const w2 = Array.from({length: hiddenSize}, () => Array.from({length: outputSize}, randomWeight));
   const b2 = Array(outputSize).fill(0);
-  const learningRate = 0.08;
+  const learningRate = 0.075;
 
-  function forward(inputVector) {
-    const hidden = Array(hiddenSize).fill(0).map((_, h) => {
+  function forward(inputVector, activeIndices) {
+    const hidden = Array.from({length: hiddenSize}, (_, h) => {
       let sum = b1[h];
-      for (let i = 0; i < inputSize; i++) sum += inputVector[i] * w1[i][h];
+      for (const i of activeIndices) sum += inputVector[i] * w1[i][h];
       return Math.tanh(sum);
     });
-    const logits = Array(outputSize).fill(0).map((_, o) => {
-      let sum = b2[o];
-      for (let h = 0; h < hiddenSize; h++) sum += hidden[h] * w2[h][o];
+
+    const logits = Array.from({length: outputSize}, (_, output) => {
+      let sum = b2[output];
+      for (let h = 0; h < hiddenSize; h++) sum += hidden[h] * w2[h][output];
       return sum;
     });
+
     const maxLogit = Math.max(...logits);
-    const exps = logits.map(value => Math.exp(value - maxLogit));
-    const total = exps.reduce((sum, value) => sum + value, 0);
-    return {hidden, probabilities: exps.map(value => value / total)};
+    const exponents = logits.map(value => Math.exp(value - maxLogit));
+    const total = exponents.reduce((sum, value) => sum + value, 0);
+    return {hidden, probabilities: exponents.map(value => value / total)};
   }
 
-  // Shuffle the examples each epoch so training order doesn't stay fixed.
-  for (let epoch = 0; epoch < 350; epoch++) {
-    for (let n = samples.length - 1; n > 0; n--) {
-      const j = Math.floor(Math.random() * (n + 1));
-      [samples[n], samples[j]] = [samples[j], samples[n]];
+  // A fixed shuffle makes the same training data produce repeatable behavior.
+  for (let epoch = 0; epoch < 320; epoch++) {
+    for (let index = samples.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(random() * (index + 1));
+      [samples[index], samples[swapIndex]] = [samples[swapIndex], samples[index]];
     }
 
     for (const sample of samples) {
-      const {hidden, probabilities} = forward(sample.input);
-      const outputError = probabilities.map((value, index) =>
+      const result = forward(sample.input, sample.activeIndices);
+      const outputError = result.probabilities.map((value, index) =>
         value - (index === sample.target ? 1 : 0)
       );
       const hiddenError = Array(hiddenSize).fill(0);
 
       for (let h = 0; h < hiddenSize; h++) {
-        for (let o = 0; o < outputSize; o++) {
-          hiddenError[h] += outputError[o] * w2[h][o];
+        for (let output = 0; output < outputSize; output++) {
+          hiddenError[h] += outputError[output] * w2[h][output];
         }
       }
 
       for (let h = 0; h < hiddenSize; h++) {
-        for (let o = 0; o < outputSize; o++) {
-          w2[h][o] -= learningRate * hidden[h] * outputError[o];
+        for (let output = 0; output < outputSize; output++) {
+          w2[h][output] -= learningRate * result.hidden[h] * outputError[output];
         }
       }
-      for (let o = 0; o < outputSize; o++) b2[o] -= learningRate * outputError[o];
+      for (let output = 0; output < outputSize; output++) {
+        b2[output] -= learningRate * outputError[output];
+      }
 
-      for (let i = 0; i < inputSize; i++) {
+      for (const i of sample.activeIndices) {
         for (let h = 0; h < hiddenSize; h++) {
-          const gradient = hiddenError[h] * (1 - hidden[h] * hidden[h]);
+          const gradient = hiddenError[h] * (1 - result.hidden[h] * result.hidden[h]);
           w1[i][h] -= learningRate * sample.input[i] * gradient;
         }
       }
       for (let h = 0; h < hiddenSize; h++) {
-        const gradient = hiddenError[h] * (1 - hidden[h] * hidden[h]);
+        const gradient = hiddenError[h] * (1 - result.hidden[h] * result.hidden[h]);
         b1[h] -= learningRate * gradient;
       }
     }
@@ -337,34 +735,47 @@ function classifyIntent(message) {
   if (!neuralModel) return null;
   const words = tokenize(message);
   const features = extractFeatures(message);
-  const knownWords = words.filter(word => neuralModel.vocabulary.includes(word)).length;
+  const vocabularySet = new Set(neuralModel.vocabulary);
+  const knownWords = words.filter(word => vocabularySet.has(word)).length;
   const coverage = words.length ? knownWords / words.length : 0;
-  const inputVector = neuralModel.vocabulary.map(feature =>
-    features.filter(item => item === feature).length
-  );
-  if (inputVector.every(value => value === 0)) return null;
+  const featureCounts = new Map();
+  for (const feature of features) {
+    featureCounts.set(feature, (featureCounts.get(feature) || 0) + 1);
+  }
+  const inputVector = neuralModel.vocabulary.map(feature => featureCounts.get(feature) || 0);
+  const activeIndices = [];
+  for (let i = 0; i < inputVector.length; i++) {
+    if (inputVector[i] !== 0) activeIndices.push(i);
+  }
 
-  const hidden = Array(neuralModel.hiddenSize).fill(0).map((_, h) => {
+  if (!activeIndices.length) return null;
+
+  const hidden = Array.from({length: neuralModel.hiddenSize}, (_, h) => {
     let sum = neuralModel.b1[h];
-    for (let i = 0; i < inputVector.length; i++) sum += inputVector[i] * neuralModel.w1[i][h];
+    for (const i of activeIndices) sum += inputVector[i] * neuralModel.w1[i][h];
     return Math.tanh(sum);
   });
-  const logits = neuralModel.labels.map((_, o) => {
-    let sum = neuralModel.b2[o];
-    for (let h = 0; h < hidden.length; h++) sum += hidden[h] * neuralModel.w2[h][o];
+
+  const logits = neuralModel.labels.map((label, output) => {
+    let sum = neuralModel.b2[output];
+    for (let h = 0; h < hidden.length; h++) sum += hidden[h] * neuralModel.w2[h][output];
     return sum;
   });
+
   const maxLogit = Math.max(...logits);
-  const exps = logits.map(value => Math.exp(value - maxLogit));
-  const total = exps.reduce((sum, value) => sum + value, 0);
-  const probabilities = exps.map(value => value / total);
-  const ranked = probabilities.map((score, index) => ({intent: neuralModel.labels[index], score}))
-    .sort((a, b) => b.score - a.score);
+  const exponents = logits.map(value => Math.exp(value - maxLogit));
+  const total = exponents.reduce((sum, value) => sum + value, 0);
+  const probabilities = exponents.map(value => value / total);
+  const ranked = probabilities.map((score, index) => ({
+    intent: neuralModel.labels[index],
+    score: score
+  })).sort((a, b) => b.score - a.score);
+
   return {
     intent: ranked[0].intent,
     confidence: ranked[0].score,
-    margin: ranked[0].score - (ranked[1]?.score || 0),
-    coverage
+    margin: ranked[0].score - (ranked[1] ? ranked[1].score : 0),
+    coverage: coverage
   };
 }
 
@@ -373,7 +784,8 @@ function teachIntent(message) {
   const equals = instruction.indexOf("=");
   if (equals === -1) return "Format: Teach intent: category = response || example 1 | example 2";
 
-  const name = instruction.slice(0, equals).trim().toLowerCase().replace(/[^a-z0-9_ -]/g, "").replace(/\s+/g, "_");
+  const name = instruction.slice(0, equals).trim().toLowerCase()
+    .replace(/[^a-z0-9_ -]/g, "").replace(/\s+/g, "_");
   const rest = instruction.slice(equals + 1).trim();
   const divider = rest.indexOf("||");
   if (!name || divider === -1) {
@@ -387,7 +799,7 @@ function teachIntent(message) {
   }
 
   const previous = customIntents[name];
-  customIntents[name] = {response, examples};
+  customIntents[name] = {response, examples: examples.slice(0, 150)};
   if (!saveObject(INTENT_KEY, customIntents)) {
     if (previous === undefined) delete customIntents[name];
     else customIntents[name] = previous;
@@ -395,10 +807,66 @@ function teachIntent(message) {
   }
 
   neuralModel = trainNeuralNetwork();
-  return `I learned the "${name}" pattern from ${examples.length} examples and retrained my tiny neural network!`;
+  return 'I learned the "' + name + '" pattern from ' + examples.length +
+    " examples and retrained my tiny neural network!";
 }
 
 neuralModel = trainNeuralNetwork();
+
+// A few exact, important phrases are handled directly so similar questions
+// such as "What are you?" and "What can you do?" do not get mixed together.
+function detectDirectIntent(message) {
+  const text = String(message).toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/[^a-z0-9'\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (/^(what|who) (are|is) (you|glitchline ai)$/.test(text) ||
+      /^(what is your name|who are you called|introduce yourself)$/.test(text)) {
+    return "identity";
+  }
+
+  if (/^(what can you do|what are you capable of|what can you help me with|what can you help with|what features do you have|list your features|show your features)$/.test(text)) {
+    return "capabilities";
+  }
+
+  if (/^(how are you|how are you doing|are you okay|how is it going|how are things)$/.test(text)) return "wellbeing";
+  if (/^(how do you work|how were you made|explain your neural network|do you use an api|are you online)$/.test(text)) return "howwork";
+  if (/^(hi|hello|hey|yo|howdy|hiya)( there)?$/.test(text)) return "greeting";
+  if (/^(bye|goodbye|see you|see you later|see ya|good night)$/.test(text)) return "farewell";
+  if (/^(thanks|thank you|thanks a lot|thank you very much)$/.test(text)) return "thanks";
+  if (/^(sorry|my bad|oops)$/.test(text)) return "apology";
+  if (/^(help|\/help|commands|\/commands)$/i.test(text)) return "help";
+  return null;
+}
+
+const helpText = [
+  "Here's how to use me:",
+  "",
+  "• Teach: question = answer",
+  "  Save an answer for an exact question.",
+  "",
+  "• Remember: topic = detail",
+  "  Save a note that works across all your chats.",
+  "",
+  "• Recall: topic",
+  "  Look up a saved note.",
+  "",
+  "• Forget: topic",
+  "  Remove one saved note.",
+  "",
+  "• List memories",
+  "  Show your saved notes.",
+  "",
+  "• List lessons",
+  "  Show questions you've taught me.",
+  "",
+  "• Teach intent: category = response || example 1 | example 2",
+  "  Train a new pattern with at least two example phrases.",
+  "",
+  "You can also create, rename, switch, delete, and export chats using the sidebar and chat buttons."
+].join("\n");
 
 function generateResponse(message) {
   const text = message.trim();
@@ -407,43 +875,86 @@ function generateResponse(message) {
   if (lower.startsWith("teach intent:")) return teachIntent(text);
   if (lower.startsWith("teach:")) return teachAI(text);
   if (lower.startsWith("remember:")) return rememberFact(text);
-  if (lower.startsWith("recall:") || lower.startsWith("what do you remember about")) {
+  if (lower.startsWith("recall:") || /^what do you remember about\s+/i.test(text)) {
     return recallMemory(text);
   }
+  if (lower.startsWith("forget:")) return forgetMemory(text);
+  if (/^(list memories|show memories|what do you remember)$/i.test(text)) return listMemories();
+  if (/^(list lessons|what have i taught you|what have you learned from me)$/i.test(text)) return listLessons();
+  if (/^(help|\/help|commands|\/commands)$/i.test(text)) return helpText;
 
   const learned = findLearnedAnswer(text);
   if (learned !== null) return learned;
 
-  // The neural network predicts a familiar intent before the older fallback rules.
+  const directIntent = detectDirectIntent(text);
+  if (directIntent) {
+    if (directIntent === "help") return helpText;
+    return getAllIntents()[directIntent].response;
+  }
+
   const prediction = classifyIntent(text);
-  // The network must have a strong lead and recognize enough of the message.
-  // These are rough model scores, not calibrated real-world probabilities.
-  if (prediction && prediction.confidence >= 0.58 && prediction.margin >= 0.16 && prediction.coverage >= 0.35) {
+  // Softmax scores are rough classifier scores, not calibrated probabilities.
+  if (prediction &&
+      prediction.confidence >= 0.52 &&
+      prediction.margin >= 0.12 &&
+      prediction.coverage >= 0.35) {
     const intent = getAllIntents()[prediction.intent];
     if (intent) return intent.response;
   }
 
-  if (/\b(hello|hey|hi)\b/.test(lower)) return "Hello! It's nice to talk to you!";
-  if (lower.includes("your name")) return "I'm GlitchLine AI!";
-  if (lower.includes("how are you")) return "I'm doing great! Thanks for asking.";
-  if (lower.includes("what can you do")) {
-    return "I can chat, learn answers, save facts with Remember:, recall them later, and recognize patterns with a tiny neural network!";
-  }
-  if (/\b(bye|goodbye)\b/.test(lower)) return "Goodbye! I'll keep our recent chat saved on this browser.";
+  if (/\b(hello|hey|hi)\b/.test(lower)) return getAllIntents().greeting.response;
+  if (/\b(your name|who are you|what are you)\b/.test(lower)) return getAllIntents().identity.response;
+  if (/\bhow are you\b/.test(lower)) return getAllIntents().wellbeing.response;
+  if (/\b(what can you do|your features|capable of)\b/.test(lower)) return getAllIntents().capabilities.response;
+  if (/\b(bye|goodbye)\b/.test(lower)) return getAllIntents().farewell.response;
 
-  // Simple context-aware fallback for short follow-ups.
   if (/^(tell me more|more|why|how so|what about it|and then)\b/.test(lower)) {
-    const lastBotMessage = [...history].reverse().find(item => item.sender === "bot");
-    if (lastBotMessage) {
-      return `I'm still learning how to expand on things. The last thing I said was: "${lastBotMessage.text}" You can teach me more with Remember: topic = detail.`;
+    const previousUserMessage = [...getCurrentChat().messages].reverse()
+      .find(item => item.sender === "user" && item.text !== text);
+    if (previousUserMessage) {
+      return "I'm still learning how to follow a conversation. Your previous message was: " +
+        '"' + previousUserMessage.text + '". You can teach me more with Teach: question = answer.';
     }
   }
 
   if (prediction) {
-    return "I'm not sure I understood that. I'm still learning language patterns! You can teach me an answer with Teach: question = answer, or train a category with Teach intent: category = response || example 1 | example 2.";
+    return "I'm not sure I understood that. I'm still learning language patterns! You can teach me an answer with Teach: question = answer, or train a category with Teach intent: category = response || example 1 | example 2. Type Help to see all commands.";
   }
-  return "I don't recognize enough of those words yet. Teach me with Teach: question = answer, or train a category with Teach intent: category = response || example 1 | example 2.";
+
+  return "I don't recognize enough of those words yet. I'm a small local chatbot, not a full language model. Teach me with Teach: question = answer, or type Help to see what I can do.";
 }
+
+// ---- Chat controls ----
+
+document.getElementById("newChatButton").addEventListener("click", createNewChat);
+
+chatList.addEventListener("click", event => {
+  const removeButton = event.target.closest("[data-delete-chat]");
+  if (removeButton) {
+    deleteChat(removeButton.dataset.deleteChat);
+    return;
+  }
+
+  const openButton = event.target.closest("[data-open-chat]");
+  if (openButton) openChat(openButton.dataset.openChat);
+});
+
+document.getElementById("renameChatButton").addEventListener("click", renameCurrentChat);
+document.getElementById("exportChatButton").addEventListener("click", exportCurrentChat);
+document.getElementById("deleteChatButton").addEventListener("click", () => deleteChat(activeChatId));
+
+document.getElementById("menuButton").addEventListener("click", () => {
+  app.classList.toggle("sidebar-open");
+});
+document.getElementById("sidebarScrim").addEventListener("click", closeSidebar);
+
+chat.addEventListener("click", event => {
+  const promptButton = event.target.closest("[data-prompt]");
+  if (promptButton) {
+    input.value = promptButton.dataset.prompt;
+    sendMessage();
+  }
+});
 
 function sendMessage() {
   const message = input.value.trim();
@@ -451,12 +962,17 @@ function sendMessage() {
 
   addMessage(message, "user");
   input.value = "";
+  input.style.height = "auto";
   const response = generateResponse(message);
   addMessage(response, "bot");
   input.focus();
 }
 
-sendButton.addEventListener("click", sendMessage);
+messageForm.addEventListener("submit", event => {
+  event.preventDefault();
+  sendMessage();
+});
+
 input.addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
@@ -464,5 +980,16 @@ input.addEventListener("keydown", event => {
   }
 });
 
-showSavedConversation();
-console.log("GlitchLine AI v0.6 initialized. Language engine and neural network ready:", Boolean(neuralModel), "AI ID:", aiID);
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 140) + "px";
+});
+
+saveActiveChat();
+renderChat();
+console.log(
+  "GlitchLine AI v0.7 initialized.",
+  "Neural network ready:", Boolean(neuralModel),
+  "AI ID:", aiID,
+  "Saved chats:", chats.length
+);
