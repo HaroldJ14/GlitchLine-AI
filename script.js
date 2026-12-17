@@ -38,8 +38,37 @@ function saveKnowledge() {
 }
 
 // Generate a response
+
 function generateResponse(message) {
   const text = message.toLowerCase().trim();
+
+  // Teaching system
+  if (text.startsWith("teach:")) {
+    const instruction = message.slice(6).trim();
+    const separator = instruction.indexOf("=");
+
+    if (separator === -1) {
+      return "Teaching format: Teach: question = answer";
+    }
+
+    const question = instruction
+      .slice(0, separator)
+      .trim()
+      .toLowerCase();
+
+    const answer = instruction
+      .slice(separator + 1)
+      .trim();
+
+    if (!question || !answer) {
+      return "Please provide both a question and an answer!";
+    }
+
+    knowledge[question] = answer;
+    saveKnowledge();
+
+    return "I've learned something new! Ask me that question again.";
+  }
 
   // Check learned knowledge
   if (knowledge[text]) {
@@ -60,7 +89,7 @@ function generateResponse(message) {
   }
 
   if (text.includes("what can you do")) {
-    return "I'm still learning! You can teach me new things.";
+    return "I'm learning new things every day!";
   }
 
   if (text.includes("bye")) {
@@ -70,26 +99,6 @@ function generateResponse(message) {
   return "I don't know how to answer that yet. You can teach me!";
 }
 
-// Send a message
-function sendMessage() {
-  const message = input.value.trim();
-
-  if (!message) return;
-
-  addMessage(message, "user");
-  input.value = "";
-
-  const response = generateResponse(message);
-  addMessage(response, "bot");
-}
-
-sendButton.addEventListener("click", sendMessage);
-
-input.addEventListener("keydown", function(event) {
-  if (event.key === "Enter") {
-    sendMessage();
-  }
-});
 
 console.log("GlitchLine AI initialized!");
 console.log("AI ID:", aiID);
