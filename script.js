@@ -461,7 +461,7 @@ async function searchWikipedia(message) {
   const cacheKey = normalizeQuestion(query);
   if (wikipediaCache[cacheKey]) {
     const saved = wikipediaCache[cacheKey];
-    return saved.title + "\\n" + saved.extract + "\\n\\nSource: " + saved.url + "\\n(Cached from Wikipedia.)";
+    return saved.title + "\n" + saved.extract + "\\n\\nSource: " + saved.url + "\\n(Cached from Wikipedia.)";
   }
 
   setStatus("Searching Wikipedia…");
@@ -491,7 +491,7 @@ async function searchWikipedia(message) {
       for (const oldKey of keys.slice(0, keys.length - WIKI_CACHE_LIMIT)) delete wikipediaCache[oldKey];
     }
     saveObject(WIKI_CACHE_KEY, wikipediaCache);
-    return title + "\\n" + extract + "\\n\\nSource: " + url + "\\n(Wikipedia summary. Check the article for more detail.)";
+    return title + "\n" + extract + "\\n\\nSource: " + url + "\\n(Wikipedia summary. Check the article for more detail.)";
   } catch (error) {
     console.warn("Wikipedia lookup failed.", error);
     return "I couldn't reach Wikipedia right now. Check your internet connection and try again. My normal local features still work.";
