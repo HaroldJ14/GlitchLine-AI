@@ -1,6 +1,6 @@
 "use strict";
 
-// GlitchLine AI v1.2
+// GlitchLine AI v1.3
 // A local chatbot with separate conversations, teachable answers, notes,
 // a small neural-network intent classifier, and a lightweight language engine.
 // It does not use an API key or a cloud language model.
@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Local language engine · v1.2");
+    setStatus("Local language engine · v1.3");
   }
 
   renderChat();
@@ -507,11 +507,60 @@ function listMemories() {
   ).join("\n") + (topics.length > 20 ? "\n…and " + (topics.length - 20) + " more." : "");
 }
 
+// Compare the important words in a new question with saved lesson questions.
+const lessonStopWords = new Set([
+  "a", "an", "the", "is", "are", "am", "was", "were", "be", "been",
+  "do", "does", "did", "can", "could", "would", "will", "should",
+  "i", "you", "we", "they", "he", "she", "it", "me", "my", "your",
+  "our", "their", "what", "who", "where", "when", "why", "how",
+  "tell", "please", "about", "know", "there", "this", "that", "to",
+  "of", "for", "and", "or", "in", "on", "at", "with", "have", "has"
+]);
+
+function getLessonKeywords(question) {
+  return new Set(tokenize(question).filter(word =>
+    word.length > 1 && !lessonStopWords.has(word)
+  ));
+}
+
 function findLearnedAnswer(message) {
   const wanted = normalizeQuestion(message);
   if (!wanted) return null;
+
+  // Exact lessons always take priority.
   for (const [question, answer] of Object.entries(knowledge)) {
     if (normalizeQuestion(question) === wanted) return answer;
+  }
+
+  const wantedWords = getLessonKeywords(message);
+  if (wantedWords.size < 2) return null;
+
+  let best = null;
+  let secondBest = 0;
+
+  for (const [question, answer] of Object.entries(knowledge)) {
+    const savedWords = getLessonKeywords(question);
+    if (savedWords.size < 2) continue;
+
+    let shared = 0;
+    for (const word of wantedWords) {
+      if (savedWords.has(word)) shared++;
+    }
+
+    // Dice similarity rewards shared key terms but penalizes unrelated wording.
+    const score = (2 * shared) / (wantedWords.size + savedWords.size);
+    if (!best || score > best.score) {
+      if (best) secondBest = best.score;
+      best = {answer, question, score, shared};
+    } else if (score > secondBest) {
+      secondBest = score;
+    }
+  }
+
+  // Require a strong match and a clear lead to avoid returning an unrelated lesson.
+  if (best && best.shared >= 2 && best.score >= 0.72 &&
+      best.score - secondBest >= 0.12) {
+    return best.answer;
   }
   return null;
 }
@@ -1260,7 +1309,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.2 initialized.",
+  "GlitchLine AI v1.3 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
