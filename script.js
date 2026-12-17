@@ -169,10 +169,201 @@ function findLearnedAnswer(message) {
   return null;
 }
 
+
+// ---- GlitchLine's tiny neural network (v0.5) ----
+// This is a small intent classifier, not a general-purpose language model.
+const INTENT_KEY = "glitchline_intent_training";
+const defaultIntents = {
+  greeting: {
+    response: "Hello! It's nice to talk to you!",
+    examples: ["hello", "hi", "hey", "hello there", "hey there", "good morning", "good afternoon", "yo"]
+  },
+  farewell: {
+    response: "Goodbye! I'll keep our recent chat saved on this browser.",
+    examples: ["bye", "goodbye", "see you later", "talk to you later", "I have to go", "see ya"]
+  },
+  identity: {
+    response: "I'm GlitchLine AI!",
+    examples: ["what is your name", "who are you", "tell me your name", "what should I call you", "are you GlitchLine AI"]
+  },
+  capabilities: {
+    response: "I can chat, learn answers, save facts, and recognize patterns using a tiny neural network!",
+    examples: ["what can you do", "what are your abilities", "how do you work", "what features do you have", "tell me what you can do"]
+  },
+  wellbeing: {
+    response: "I'm doing great! Thanks for asking.",
+    examples: ["how are you", "how are you doing", "are you okay", "how is it going", "how are things"]
+  }
+};
+
+let customIntents = loadObject(INTENT_KEY);
+let neuralModel = null;
+
+function getAllIntents() {
+  const combined = JSON.parse(JSON.stringify(defaultIntents));
+  for (const [name, data] of Object.entries(customIntents)) {
+    if (!data || typeof data.response !== "string" || !Array.isArray(data.examples)) continue;
+    if (!combined[name]) combined[name] = { response: data.response, examples: [] };
+    combined[name].response = data.response;
+    combined[name].examples = [...combined[name].examples, ...data.examples.filter(x => typeof x === "string")];
+  }
+  return combined;
+}
+
+function tokenize(text) {
+  return text.toLowerCase().match(/[a-z0-9']+/g) || [];
+}
+
+function trainNeuralNetwork() {
+  const intents = getAllIntents();
+  const labels = Object.keys(intents).filter(name => intents[name].examples.length > 0);
+  const vocabulary = [...new Set(labels.flatMap(label =>
+    intents[label].examples.flatMap(tokenize)
+  ))];
+
+  if (labels.length < 2 || vocabulary.length === 0) return null;
+
+  const samples = [];
+  for (const label of labels) {
+    for (const phrase of intents[label].examples) {
+      const counts = vocabulary.map(word => tokenize(phrase).filter(token => token === word).length);
+      samples.push({ input: counts, target: labels.indexOf(label) });
+    }
+  }
+
+  const inputSize = vocabulary.length;
+  const hiddenSize = Math.min(12, Math.max(6, Math.ceil(inputSize / 2)));
+  const outputSize = labels.length;
+  const randomWeight = () => (Math.random() - 0.5) * 0.4;
+  const w1 = Array.from({length: inputSize}, () => Array.from({length:hiddenSize}, randomWeight));
+  const b1 = Array(hiddenSize).fill(0);
+  const w2 = Array.from({length:hiddenSize}, () => Array.from({length:outputSize}, randomWeight));
+  const b2 = Array(outputSize).fill(0);
+  const learningRate = 0.08;
+
+  function forward(inputVector) {
+    const hidden = Array(hiddenSize).fill(0).map((_, h) => {
+      let sum = b1[h];
+      for (let i = 0; i < inputSize; i++) sum += inputVector[i] * w1[i][h];
+      return Math.tanh(sum);
+    });
+    const logits = Array(outputSize).fill(0).map((_, o) => {
+      let sum = b2[o];
+      for (let h = 0; h < hiddenSize; h++) sum += hidden[h] * w2[h][o];
+      return sum;
+    });
+    const maxLogit = Math.max(...logits);
+    const exps = logits.map(value => Math.exp(value - maxLogit));
+    const total = exps.reduce((sum, value) => sum + value, 0);
+    return {hidden, probabilities: exps.map(value => value / total)};
+  }
+
+  // Shuffle the examples each epoch so training order doesn't stay fixed.
+  for (let epoch = 0; epoch < 350; epoch++) {
+    for (let n = samples.length - 1; n > 0; n--) {
+      const j = Math.floor(Math.random() * (n + 1));
+      [samples[n], samples[j]] = [samples[j], samples[n]];
+    }
+
+    for (const sample of samples) {
+      const {hidden, probabilities} = forward(sample.input);
+      const outputError = probabilities.map((value, index) =>
+        value - (index === sample.target ? 1 : 0)
+      );
+      const hiddenError = Array(hiddenSize).fill(0);
+
+      for (let h = 0; h < hiddenSize; h++) {
+        for (let o = 0; o < outputSize; o++) {
+          hiddenError[h] += outputError[o] * w2[h][o];
+        }
+      }
+
+      for (let h = 0; h < hiddenSize; h++) {
+        for (let o = 0; o < outputSize; o++) {
+          w2[h][o] -= learningRate * hidden[h] * outputError[o];
+        }
+      }
+      for (let o = 0; o < outputSize; o++) b2[o] -= learningRate * outputError[o];
+
+      for (let i = 0; i < inputSize; i++) {
+        for (let h = 0; h < hiddenSize; h++) {
+          const gradient = hiddenError[h] * (1 - hidden[h] * hidden[h]);
+          w1[i][h] -= learningRate * sample.input[i] * gradient;
+        }
+      }
+      for (let h = 0; h < hiddenSize; h++) {
+        const gradient = hiddenError[h] * (1 - hidden[h] * hidden[h]);
+        b1[h] -= learningRate * gradient;
+      }
+    }
+  }
+
+  return {vocabulary, labels, w1, b1, w2, b2, hiddenSize};
+}
+
+function classifyIntent(message) {
+  if (!neuralModel) return null;
+  const words = tokenize(message);
+  const inputVector = neuralModel.vocabulary.map(word =>
+    words.filter(token => token === word).length
+  );
+  if (inputVector.every(value => value === 0)) return null;
+
+  const hidden = Array(neuralModel.hiddenSize).fill(0).map((_, h) => {
+    let sum = neuralModel.b1[h];
+    for (let i = 0; i < inputVector.length; i++) sum += inputVector[i] * neuralModel.w1[i][h];
+    return Math.tanh(sum);
+  });
+  const logits = neuralModel.labels.map((_, o) => {
+    let sum = neuralModel.b2[o];
+    for (let h = 0; h < hidden.length; h++) sum += hidden[h] * neuralModel.w2[h][o];
+    return sum;
+  });
+  const maxLogit = Math.max(...logits);
+  const exps = logits.map(value => Math.exp(value - maxLogit));
+  const total = exps.reduce((sum, value) => sum + value, 0);
+  const probabilities = exps.map(value => value / total);
+  const bestIndex = probabilities.indexOf(Math.max(...probabilities));
+  return {intent: neuralModel.labels[bestIndex], confidence: probabilities[bestIndex]};
+}
+
+function teachIntent(message) {
+  const instruction = message.slice("teach intent:".length).trim();
+  const equals = instruction.indexOf("=");
+  if (equals === -1) return "Format: Teach intent: category = response || example 1 | example 2";
+
+  const name = instruction.slice(0, equals).trim().toLowerCase().replace(/[^a-z0-9_ -]/g, "").replace(/\s+/g, "_");
+  const rest = instruction.slice(equals + 1).trim();
+  const divider = rest.indexOf("||");
+  if (!name || divider === -1) {
+    return "Please use: Teach intent: category = response || example 1 | example 2";
+  }
+
+  const response = rest.slice(0, divider).trim();
+  const examples = rest.slice(divider + 2).split("|").map(item => item.trim()).filter(Boolean);
+  if (!response || examples.length < 2) {
+    return "Please provide a response and at least two example phrases.";
+  }
+
+  const previous = customIntents[name];
+  customIntents[name] = {response, examples};
+  if (!saveObject(INTENT_KEY, customIntents)) {
+    if (previous === undefined) delete customIntents[name];
+    else customIntents[name] = previous;
+    return "I couldn't save those examples. Browser storage may be unavailable.";
+  }
+
+  neuralModel = trainNeuralNetwork();
+  return `I learned the "${name}" pattern from ${examples.length} examples and retrained my tiny neural network!`;
+}
+
+neuralModel = trainNeuralNetwork();
+
 function generateResponse(message) {
   const text = message.trim();
   const lower = text.toLowerCase();
 
+  if (lower.startsWith("teach intent:")) return teachIntent(text);
   if (lower.startsWith("teach:")) return teachAI(text);
   if (lower.startsWith("remember:")) return rememberFact(text);
   if (lower.startsWith("recall:") || lower.startsWith("what do you remember about")) {
@@ -182,11 +373,18 @@ function generateResponse(message) {
   const learned = findLearnedAnswer(text);
   if (learned !== null) return learned;
 
+  // The neural network predicts a familiar intent before the older fallback rules.
+  const prediction = classifyIntent(text);
+  if (prediction && prediction.confidence >= 0.48) {
+    const intent = getAllIntents()[prediction.intent];
+    if (intent) return intent.response;
+  }
+
   if (/\b(hello|hey|hi)\b/.test(lower)) return "Hello! It's nice to talk to you!";
   if (lower.includes("your name")) return "I'm GlitchLine AI!";
   if (lower.includes("how are you")) return "I'm doing great! Thanks for asking.";
   if (lower.includes("what can you do")) {
-    return "I can chat, learn answers, save facts with Remember:, recall them later, and restore recent conversations. I'm still a small local AI!";
+    return "I can chat, learn answers, save facts with Remember:, recall them later, and recognize patterns with a tiny neural network!";
   }
   if (/\b(bye|goodbye)\b/.test(lower)) return "Goodbye! I'll keep our recent chat saved on this browser.";
 
@@ -221,4 +419,4 @@ input.addEventListener("keydown", event => {
 });
 
 showSavedConversation();
-console.log("GlitchLine AI v0.4 initialized. AI ID:", aiID);
+console.log("GlitchLine AI v0.5 initialized. Neural network ready:", Boolean(neuralModel), "AI ID:", aiID);
