@@ -646,15 +646,27 @@ function webSearchQueryFromMessage(message) {
   const raw = String(message || "").trim();
   const explicit = raw.match(/^(?:search(?: the)? web|web search|search)\s*:\s*(.+)$/i);
   if (explicit) return explicit[1].trim();
+
   if (/^(?:what are you|who are you|what is your name|what can you do|how do you work|how are you)\??$/i.test(raw)) return null;
   if (/^(?:define\s*:|meaning of |what does .+ mean|what is the meaning of |synonyms\s*:|learn word:|teach:|teach intent:|remember:|recall:|forget:)/i.test(raw)) return null;
+
+  // Local activities, auditions, youth programs, jobs, classes, and events
+  // are search intents even when the user does not phrase them as a question.
+  if (/\b(plays?|theat(?:er|re)|musicals?|auditions?|castings?|acting|perform(?:er|ance|ances)|productions?|youth theater|community theater)\b/i.test(raw) &&
+      /\b(audition|apply|join|sign up|participat|open call|accept|for kids|for children|ages?\s*\d|\d{1,2}\s*(?:and|&)\s*\d{1,2}|near|in\s+[A-Z])/i.test(raw)) {
+    return raw.replace(/[?]+$/, "").trim();
+  }
+  if (/\b(activities|clubs|classes|camps|lessons|programs|volunteer|volunteering|events|opportunities|jobs|hiring|tryouts|sports teams)\b/i.test(raw) &&
+      /\b(kids|children|teens|teenagers|ages?|apply|join|sign up|near|in\s+[A-Z])/i.test(raw)) {
+    return raw.replace(/[?]+$/, "").trim();
+  }
+
   if (/^(?:where can i|what places|places to visit|things to do|latest|recent|current|today|this week|news about|search for)\b/i.test(raw) ||
       /^(?:who is|who was|who were|what is|what was|what are|where is|where was|where are|when did|when was|when were|why is|why was|how does|how do|how did|tell me about|explain)\s+(.+?)\??$/i.test(raw)) {
     return raw.replace(/[?]+$/, "").trim();
   }
   return null;
 }
-
 function isRestrictedWebSearch(query) {
   return /\b(gun|firearm|ammo|ammunition|weapon|bomb|explosive|knife|switchblade|taser|pepper spray|vape|vaping|cigarette|nicotine|marijuana|weed|cannabis|thc|cocaine|meth|fentanyl|opioid|steroid|diet pill|laxative|gambling|sports betting|casino|betting|alcohol|dangerous challenge|choking challenge|blackout challenge)\b/i.test(query);
 }
