@@ -1497,6 +1497,23 @@ function respondToConversation(message) {
   const last = previousBot ? previousBot.text.toLowerCase() : "";
   const earlierUserText = previousUser ? previousUser.text.toLowerCase() : "";
 
+  // Casual conversation: not every message is a request for help.
+  if (/^(?:i\s+)?(?:dont|don't|do not)\s+(?:know|knwo)(?:\s+(?:lol|lmao|\b))?$/.test(reply) ||
+      /^(?:idk|idk lol|no idea|no clue|i have no idea)$/.test(reply)) {
+    return "That's totally fine. We don't need to have a question or a plan. 🙂";
+  }
+  if (/^(?:i\s+)?(?:dont|don't|do not)\s+have\s+(?:a\s+)?question!?$/.test(reply) ||
+      /^(?:no question|i just want to chat|just chatting|im just chatting|i'm just chatting)$/.test(reply)) {
+    return "Got it! No question needed. We can just hang out and chat. 😄";
+  }
+  if (/^(?:clearly|obviously|you missed it|you are not listening|you're not listening)!?$/.test(reply) &&
+      /did i miss something|what did i miss/.test(last)) {
+    return "You're right—I missed that you weren't asking for help. I'll stop pushing questions. 😅";
+  }
+  if (/^(?:i\s+)?(?:dont|don't|do not)\s+know!?$/.test(reply)) {
+    return "No worries. It's okay not to know what to say. 🙂";
+  }
+
   // Recognize the traditional Muffin Man nursery-rhyme exchange.
   const mentionsMuffinMan = earlierMessages.slice(-6).some(item =>
     item.sender === "user" && /\bmuffin man\b/i.test(item.text));
