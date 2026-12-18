@@ -183,6 +183,60 @@ function formatTime(timestamp) {
   }
 }
 
+// Render safe links and image URLs without interpreting user text as HTML.
+function renderRichText(container, text) {
+  const source = String(text || "");
+  const pattern = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/gi;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = pattern.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      container.appendChild(document.createTextNode(source.slice(lastIndex, match.index)));
+    }
+
+    const markdownImage = Boolean(match[1] !== undefined);
+    const markdownLink = Boolean(match[3] !== undefined);
+    const url = match[2] || match[4] || match[5];
+    const cleanUrl = url.replace(/[.,!?;:]+$/, "");
+    const trailing = url.slice(cleanUrl.length);
+
+    if (/^https?:\/\//i.test(cleanUrl)) {
+      if (markdownImage || (!markdownLink && /\.(?:png|jpe?g|gif|webp|avif)(?:[?#].*)?$/i.test(cleanUrl))) {
+        const image = document.createElement("img");
+        image.className = "message-image";
+        image.src = cleanUrl;
+        image.alt = markdownImage ? match[1] : "Shared image";
+        image.loading = "lazy";
+        image.referrerPolicy = "no-referrer";
+        image.addEventListener("error", () => {
+          const note = document.createElement("span");
+          note.className = "image-error";
+          note.textContent = "[Image could not be loaded]";
+          image.replaceWith(note);
+        }, {once:true});
+        container.appendChild(image);
+      } else {
+        const link = document.createElement("a");
+        link.href = cleanUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = markdownLink ? match[3] : cleanUrl;
+        link.className = "message-link";
+        container.appendChild(link);
+      }
+      if (trailing) container.appendChild(document.createTextNode(trailing));
+    } else {
+      container.appendChild(document.createTextNode(match[0]));
+    }
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < source.length) {
+    container.appendChild(document.createTextNode(source.slice(lastIndex)));
+  }
+}
+
 function addMessageElement(item) {
   const row = document.createElement("div");
   row.className = "message-row " + item.sender;
@@ -196,7 +250,7 @@ function addMessageElement(item) {
 
   const bubble = document.createElement("div");
   bubble.className = "message-bubble";
-  bubble.textContent = item.text;
+  renderRichText(bubble, item.text);
 
   const meta = document.createElement("div");
   meta.className = "message-meta";
