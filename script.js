@@ -1429,7 +1429,8 @@ function respondToConversation(message) {
   const earlierUserText = previousUser ? previousUser.text.toLowerCase() : "";
 
   // Recognize the traditional Muffin Man nursery-rhyme exchange.
-  const mentionsMuffinMan = /\bmuffin man\b/.test(earlierUserText);
+  const mentionsMuffinMan = earlierMessages.slice(-6).some(item =>
+    item.sender === "user" && /\bmuffin man\b/i.test(item.text));
   if (/^(do you know )?the muffin man\??$/.test(reply) ||
       /^(uhhh )?do you know the muffin man\??$/.test(reply)) {
     return "The Muffin Man? The one who lives on Drury Lane?";
