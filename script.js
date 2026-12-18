@@ -661,7 +661,7 @@ function webSearchQueryFromMessage(message) {
     return raw.replace(/[?]+$/, "").trim();
   }
 
-  if (/^(?:where can i|what places|places to visit|things to do|latest|recent|current|today|this week|news about|search for)\b/i.test(raw) ||
+  if (/^(?:where can i|what places|fun places(?: to visit)?|places to visit|things to do|attractions|what to do|latest|recent|current|today|this week|news about|search for)\b/i.test(raw) ||
       /^(?:who is|who was|who were|what is|what was|what are|where is|where was|where are|when did|when was|when were|why is|why was|how does|how do|how did|tell me about|explain)\s+(.+?)\??$/i.test(raw)) {
     return raw.replace(/[?]+$/, "").trim();
   }
@@ -1915,12 +1915,15 @@ async function sendMessage() {
           const context = search.results.map((item,index) =>
             (index+1) + ". " + item.title + "\nURL: " + item.url + "\nExcerpt: " + item.content
           ).join("\n\n");
-          if (localEngine && search.results.length) {
+          const localPlacesQuery = /\b(fun places|places to visit|things to do|attractions|what to do|near me|nearby)\b/i.test(webQuery);
+          if (localEngine && search.results.length && !localPlacesQuery) {
             setStatus("Reading web results · local AI");
             response = await generateLocalResponse(context, isCodingMessage(message));
             if (!response) response = formatWebSearchResults(search);
             else response += "\n\nSources:\n" + search.results.map(item => item.url).join("\n");
           } else {
+            // For local place discovery, show actual search results directly.
+            // Avoid asking the small local model to invent or mislabel businesses.
             response = formatWebSearchResults(search);
           }
         } catch (searchError) {
