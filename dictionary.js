@@ -513,6 +513,61 @@ window.GL_DICTIONARY = {
       "curiosity"
     ]
   ],
+  "bruh": [
+    "an informal expression of surprise, disbelief, frustration, or emphasis",
+    "interjection",
+    ["bro", "dude"]
+  ],
+  "bro": [
+    "an informal way to address a friend or another person",
+    "noun / interjection",
+    ["dude", "buddy", "cuh"]
+  ],
+  "cuh": [
+    "informal slang, often used like 'bro' or 'friend'; it comes from a shortened pronunciation of 'cousin'",
+    "noun / interjection",
+    ["bro", "dude", "homie"]
+  ],
+  "fr": [
+    "an abbreviation for 'for real', used to show agreement or emphasize that something is true",
+    "abbreviation",
+    ["for real", "seriously"]
+  ],
+  "idk": [
+    "an abbreviation for 'I don't know'",
+    "abbreviation",
+    []
+  ],
+  "imo": [
+    "an abbreviation for 'in my opinion'",
+    "abbreviation",
+    []
+  ],
+  "lmao": [
+    "an informal abbreviation used to show that something is very funny",
+    "abbreviation",
+    ["lol"]
+  ],
+  "lol": [
+    "an abbreviation for 'laughing out loud', used to show amusement",
+    "abbreviation",
+    ["lmao"]
+  ],
+  "ngl": [
+    "an abbreviation for 'not gonna lie', used before an honest opinion",
+    "abbreviation",
+    []
+  ],
+  "rn": [
+    "an abbreviation for 'right now'",
+    "abbreviation",
+    ["right now"]
+  ],
+  "tbh": [
+    "an abbreviation for 'to be honest'",
+    "abbreviation",
+    []
+  ],
   "zealous": [
     "showing great energy or enthusiasm for something",
     "adjective",
