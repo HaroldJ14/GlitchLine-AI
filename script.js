@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Wikipedia + local rewrite engine · v1.6");
+    setStatus("Wikipedia knowledge + disambiguation · v1.7");
   }
 
   renderChat();
@@ -481,10 +481,30 @@ function makeOwnWikipediaAnswer(title, extract) {
   }).join(" ") || cleaned.slice(0, 600);
 }
 
+function wikipediaDisambiguationAnswer(query, results) {
+  const candidates = (results || [])
+    .filter(item => item && item.title && !/\\(disambiguation\\)/i.test(item.title))
+    .slice(0, 5);
+  if (!candidates.length) {
+    return '"' + query + '" has multiple meanings. Try adding more detail, such as a person, place, subject, or activity.';
+  }
+  const lines = [
+    '"' + query + '" can mean several different things. Which one did you mean?',
+    ''
+  ];
+  for (const item of candidates) {
+    const description = String(item.snippet || '').replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim();
+    lines.push('• ' + item.title + (description ? ' — ' + description : ''));
+    lines.push('  https://en.wikipedia.org/wiki/' + encodeURIComponent(item.title.replace(/ /g, '_')));
+  }
+  lines.push('', 'Ask me about one of these topics, or add more detail to your question.');
+  return lines.join('\\n');
+}
+
 async function searchWikipedia(message) {
   const query = wikipediaQueryFromMessage(message);
   if (!query) return null;
-  if (query.length > 180) return "That Wikipedia search is a little too long. Try a shorter topic.";
+  if (query.length > 180) return 'That Wikipedia search is a little too long. Try a shorter topic.';
 
   const cacheKey = normalizeQuestion(query);
   if (wikipediaCache[cacheKey]) {
@@ -492,25 +512,30 @@ async function searchWikipedia(message) {
     return "Here's what I found about " + saved.title + ":\\n" + makeOwnWikipediaAnswer(saved.title, saved.extract) + "\\n\\nSource: " + saved.url + "\\n(Information summarized from Wikipedia.)";
   }
 
-  setStatus("Searching Wikipedia…");
+  setStatus('Checking Wikipedia…');
   try {
-    const searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
-      encodeURIComponent(query) + "&format=json&origin=*&srlimit=1";
-    const searchResponse = await fetch(searchUrl, {headers: {"Accept": "application/json"}});
-    if (!searchResponse.ok) throw new Error("Wikipedia search returned " + searchResponse.status);
+    const searchUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' +
+      encodeURIComponent(query) + '&format=json&origin=*&srlimit=6';
+    const searchResponse = await fetch(searchUrl, {headers: {'Accept': 'application/json'}});
+    if (!searchResponse.ok) throw new Error('Wikipedia search returned ' + searchResponse.status);
     const searchData = await searchResponse.json();
-    const page = searchData.query && searchData.query.search && searchData.query.search[0];
+    const results = searchData.query && searchData.query.search || [];
+    const page = results[0];
     if (!page) return 'I could not find a Wikipedia article for "' + query + '". Try a different search phrase.';
 
-    const summaryUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(page.title.replace(/ /g, "_"));
-    const summaryResponse = await fetch(summaryUrl, {headers: {"Accept": "application/json"}});
-    if (!summaryResponse.ok) throw new Error("Wikipedia summary returned " + summaryResponse.status);
+    const summaryUrl = 'https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(page.title.replace(/ /g, '_'));
+    const summaryResponse = await fetch(summaryUrl, {headers: {'Accept': 'application/json'}});
+    if (!summaryResponse.ok) throw new Error('Wikipedia summary returned ' + summaryResponse.status);
     const summary = await summaryResponse.json();
-    const extract = summary.extract || page.snippet.replace(/<[^>]*>/g, "");
+
+    if (summary.type === 'disambiguation' || /\\(disambiguation\\)$/i.test(summary.title || page.title)) {
+      return wikipediaDisambiguationAnswer(query, results);
+    }
+
+    const extract = summary.extract || page.snippet.replace(/<[^>]*>/g, '');
     const title = summary.title || page.title;
     const url = (summary.content_urls && summary.content_urls.desktop && summary.content_urls.desktop.page) ||
-      "https://en.wikipedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"));
-
+      'https://en.wikipedia.org/wiki/' + encodeURIComponent(page.title.replace(/ /g, '_'));
     const entry = {title, extract, url, savedAt: Date.now()};
     wikipediaCache[cacheKey] = entry;
     const keys = Object.keys(wikipediaCache);
@@ -521,10 +546,10 @@ async function searchWikipedia(message) {
     saveObject(WIKI_CACHE_KEY, wikipediaCache);
     return "Here's what I found about " + title + ":\\n" + makeOwnWikipediaAnswer(title, extract) + "\\n\\nSource: " + url + "\\n(Information summarized from Wikipedia. Check the article for more detail.)";
   } catch (error) {
-    console.warn("Wikipedia lookup failed.", error);
+    console.warn('Wikipedia lookup failed.', error);
     return "I couldn't reach Wikipedia right now. Check your internet connection and try again. My normal local features still work.";
   } finally {
-    setStatus("Wikipedia + local language engine · v1.5");
+    setStatus('Wikipedia knowledge + disambiguation · v1.7');
   }
 }
 
@@ -1519,7 +1544,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.6 initialized.",
+  "GlitchLine AI v1.7 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
