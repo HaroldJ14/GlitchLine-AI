@@ -1945,12 +1945,12 @@ async function generateLocalResponse(extraContext = "", codingMode = false) {
 
 function imageGenerationRequest(message) {
   const text = String(message || "").trim();
-  const asksForImage = /\\b(?:generate|create|make|draw|paint|render|design)\\b.{0,45}\\b(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)\\b|\\b(?:image|picture|photo|artwork|illustration|drawing)\\s+of\\b/i.test(text);
+  const asksForImage = /\b(?:generate|create|make|draw|paint|render|design)\b.{0,45}\b(?:an?\s+)?(?:image|picture|photo|artwork|illustration|drawing)\b|\b(?:image|picture|photo|artwork|illustration|drawing)\s+of\b/i.test(text);
   if (!asksForImage) return null;
 
   const subject = text
-    .replace(/^(?:please\\s+)?(?:can you\\s+)?(?:generate|create|make|draw|paint|render|design)\\s+(?:me\\s+)?(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)(?:\\s+of)?\\s*/i, "")
-    .replace(/^(?:please\\s+)?(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)\\s+of\\s*/i, "")
+    .replace(/^(?:please\s+)?(?:can you\s+)?(?:generate|create|make|draw|paint|render|design)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|artwork|illustration|drawing)(?:\s+of)?\s*/i, "")
+    .replace(/^(?:please\s+)?(?:an?\s+)?(?:image|picture|photo|artwork|illustration|drawing)\s+of\s*/i, "")
     .replace(/[.!?]+$/, "")
     .trim();
 
@@ -1958,7 +1958,7 @@ function imageGenerationRequest(message) {
     return "I can't generate images yet, but I can help write an image prompt. Tell me what you'd like the picture to show!";
   }
 
-  return "I can't generate images yet, but I can turn your idea into a detailed image prompt!\\n\\nImage prompt: " +
+  return "I can't generate images yet, but I can turn your idea into a detailed image prompt!\n\nImage prompt: " +
     subject.charAt(0).toUpperCase() + subject.slice(1) +
     ", beautifully composed, rich natural detail, appealing lighting, vibrant but balanced colors, high-quality digital artwork.";
 }
