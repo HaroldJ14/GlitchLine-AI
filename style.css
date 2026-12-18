@@ -955,3 +955,30 @@ textarea::placeholder { color: #a0a0a0; }
 @media (max-width: 520px) {
   .model-load-button { font-size: 9px; padding: 6px 5px; }
 }
+
+
+/* v2.2 — rich links and inline images */
+.message-link {
+  color: #b9a7ff;
+  text-decoration: underline;
+  text-decoration-color: rgba(185, 167, 255, .45);
+  overflow-wrap: anywhere;
+}
+.message-link:hover { color: #d7ccff; }
+.message-image {
+  display: block;
+  max-width: min(100%, 520px);
+  max-height: 360px;
+  margin: 10px 0;
+  border: 1px solid #444;
+  border-radius: 12px;
+  object-fit: contain;
+  background: #181818;
+}
+.image-error {
+  display: inline-block;
+  color: #aaa;
+  font-size: 12px;
+  font-style: italic;
+}
+.message-bubble { overflow-wrap: anywhere; }
