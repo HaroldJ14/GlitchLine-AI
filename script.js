@@ -1414,33 +1414,59 @@ function rateResponse(button) {
 // Uses the latest exchange as context; this is a rule-based layer, not an LLM.
 function respondToConversation(message) {
   const current = getCurrentChat();
-  const previousBot = [...current.messages].slice(0, -1).reverse()
+  const earlierMessages = current.messages.slice(0, -1);
+  const previousBot = [...earlierMessages].reverse()
     .find(item => item.sender === "bot");
-  if (!previousBot) return null;
+  const previousUser = [...earlierMessages].reverse()
+    .find(item => item.sender === "user");
 
   const reply = String(message).toLowerCase()
     .replace(/[’']/g, "'")
     .replace(/[^a-z0-9'\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const last = previousBot.text.toLowerCase();
+  const last = previousBot ? previousBot.text.toLowerCase() : "";
+  const earlierUserText = previousUser ? previousUser.text.toLowerCase() : "";
 
+  // Recognize the traditional Muffin Man nursery-rhyme exchange.
+  const mentionsMuffinMan = /\bmuffin man\b/.test(earlierUserText);
+  if (/^(do you know )?the muffin man\??$/.test(reply) ||
+      /^(uhhh )?do you know the muffin man\??$/.test(reply)) {
+    return "The Muffin Man? The one who lives on Drury Lane?";
+  }
+  if (mentionsMuffinMan && /^(who lives on )?(drury|dury|dru[er]y) lane\??$/.test(reply)) {
+    return "The Muffin Man!";
+  }
+  if (mentionsMuffinMan && /^(bruh )?(it'?s|its) a song$/.test(reply)) {
+    return "OHHH, you're quoting the Muffin Man nursery rhyme! I missed the reference. 😅";
+  }
+
+  // Short casual replies should not trigger unrelated intent guesses.
   const askedWhatIsOnMind = /what'?s on your mind|what is on your mind|anything on your mind|what would you like to talk about/.test(last);
-  if (askedWhatIsOnMind && /^(nothing much|not much|nothing really|not really anything|nothing|nope|nah)$/.test(reply)) {
-    return "That's okay! We can just chat, or you can tell me about something whenever you feel like it.";
+  const askedHowToHelp = /how can i (assist|help)|what can i help you with|anything else i can/.test(last);
+  if ((askedWhatIsOnMind || askedHowToHelp) &&
+      /^(nothing much|not much|nothing really|not really anything|nothing|nope|nah|just chilling)$/.test(reply)) {
+    return "Fair enough! We can just chat. 🙂";
   }
 
   const askedHowDoing = /how are you|how are you doing|how'?s it going|how are things/.test(last);
   if (askedHowDoing && /^(i am )?(good|great|fine|well|okay|ok|awesome|fantastic|pretty good|not bad|doing well|doing great)( thanks| thank you)?$/.test(reply)) {
-    return "Glad to hear it! What's been happening today?";
+    return "Glad to hear it! 🙂";
   }
   if (askedHowDoing && /^(not good|not great|bad|rough|could be better)$/.test(reply)) {
     return "Sorry to hear that. Want to tell me what's going on?";
   }
 
-  const offeredHelp = /can i help|how can i help|anything else i can|let me know if you need|happy to help/.test(last);
+  const offeredHelp = /can i help|how can i help|how can i assist|anything else i can|let me know if you need|happy to help/.test(last);
   if (offeredHelp && /^(thanks|thank you|thanks a lot|thank you so much)$/.test(reply)) {
-    return "You're welcome! I'm glad I could help.";
+    return "You're welcome!";
+  }
+
+  if (/^(bruh|bro|dude|lol|lmao)$/.test(reply)) {
+    return "What's up? 😄";
+  }
+  if (/^(\.{2,}|…+)$/.test(String(message).trim())) {
+    return "Did I miss something? 😅";
   }
 
   return null;
@@ -1689,8 +1715,11 @@ async function sendMessage() {
       response = await searchWikipedia(message);
     } else {
       const learnedAnswer = findLearnedAnswer(message);
+      const conversationalAnswer = respondToConversation(message);
       if (learnedAnswer !== null) {
         response = learnedAnswer;
+      } else if (conversationalAnswer !== null) {
+        response = conversationalAnswer;
       } else if (isGlCommand(message)) {
         response = generateResponse(message);
       } else if (localEngine) {
@@ -1735,7 +1764,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v2.0 initialized.",
+  "GlitchLine AI v2.1 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length,
