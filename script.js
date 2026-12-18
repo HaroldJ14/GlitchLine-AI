@@ -688,12 +688,35 @@ async function searchWeb(query) {
     .filter(item => item && typeof item.title === "string" &&
       typeof item.url === "string" && /^https?:\/\//i.test(item.url))
     .slice(0,5)
-    .map(item => ({
-      title:item.title.slice(0,180),
-      url:item.url,
-      content:String(item.content || "").replace(/\s+/g," ").trim().slice(0,900)
-    })) : [];
+    .map(item => {
+      const rawContent = String(item.content || "").replace(/\s+/g," ").trim();
+      const wasCutOff = rawContent.length > 900;
+      let content = rawContent.slice(0,900);
+      if (wasCutOff) content = content.replace(/\s+\S*$/, "").trim();
+      return {
+        title:item.title.slice(0,180),
+        url:item.url,
+        content,
+        contentTruncated: wasCutOff
+      };
+    }) : [];
   return {query, results};
+}
+
+function formatSearchExcerpt(content, wasCutOff = false) {
+  const text = String(content || "").trim();
+  if (!text) return "";
+  if (!wasCutOff && /[.!?…]["')\]]?$/.test(text)) return text;
+
+  // If the final sentence is incomplete, keep only complete earlier sentences
+  // when available. Otherwise preserve the excerpt and mark the cutoff.
+  const sentenceEnds = [...text.matchAll(/[.!?](?=\s|$)/g)];
+  if (sentenceEnds.length) {
+    const lastEnd = sentenceEnds[sentenceEnds.length - 1].index + 1;
+    const complete = text.slice(0, lastEnd).trim();
+    if (complete.length >= Math.min(80, text.length * 0.35)) return complete + " …";
+  }
+  return text + "…";
 }
 
 function formatWebSearchResults(search, localPlacesQuery = false) {
@@ -723,7 +746,7 @@ function formatWebSearchResults(search, localPlacesQuery = false) {
       if (note) lines.push(note);
       for (const item of items) {
         lines.push(item.title);
-        if (item.content) lines.push(item.content);
+        if (item.content) lines.push(formatSearchExcerpt(item.content, item.contentTruncated));
         lines.push(item.url, "");
       }
     };
