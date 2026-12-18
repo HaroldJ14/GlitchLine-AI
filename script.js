@@ -659,12 +659,14 @@ function getDictionaryEntry(word) {
 }
 
 function naturalDictionaryLookup(message) {
-  const match = String(message).trim().match(/^what\s+is\s+([a-z0-9'-]+)\??$/i);
+  const match = String(message).trim().match(/^what\s+is\s+(?:a\s+|an\s+|the\s+)?([a-z0-9'-]+)\??$/i);
   if (!match) return null;
 
   const word = normalizeWord(match[1]);
   const entry = getDictionaryEntry(word);
-  if (!entry) return null;
+  if (!entry) {
+    return 'I do not have a definition for "' + word + '" in my dictionary yet. You can teach me with: Learn word: ' + word + ' = definition';
+  }
 
   return word + " (" + entry[1] + "): " + entry[0] +
     (entry[2] && entry[2].length ? "\nSimilar words: " + entry[2].join(", ") : "");
