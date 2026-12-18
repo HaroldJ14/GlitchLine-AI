@@ -935,3 +935,23 @@ textarea::placeholder { color: #a0a0a0; }
   opacity: 1;
 }
 .feedback-button.selected { color: #d4c8ff; }
+
+
+/* GlitchLine AI v2.0 — local model controls */
+.model-load-button {
+  border-color: #6c59b6;
+  color: #d6ccff;
+  white-space: nowrap;
+}
+.model-load-button:hover { border-color: #9a86ed; }
+.model-load-button:disabled {
+  cursor: default;
+  opacity: .75;
+}
+#sendButton:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+@media (max-width: 520px) {
+  .model-load-button { font-size: 9px; padding: 6px 5px; }
+}

@@ -1,9 +1,8 @@
 "use strict";
 
-// GlitchLine AI v1.4
-// A local chatbot with separate conversations, teachable answers, notes,
-// a small neural-network intent classifier, and a lightweight language engine.
-// It does not use an API key or a cloud language model.
+// GlitchLine AI v2.0
+// Uses a pretrained language model locally in the browser through WebLLM.
+// The legacy neural network and learning tools remain as a fallback and command layer.
 
 const chat = document.getElementById("chat");
 const input = document.getElementById("userInput");
@@ -14,6 +13,13 @@ const chatList = document.getElementById("chatList");
 const welcomeScreen = document.getElementById("welcomeScreen");
 const currentChatTitle = document.getElementById("currentChatTitle");
 const modelStatus = document.getElementById("modelStatus");
+const loadModelButton = document.getElementById("loadModelButton");
+const sendButton = document.getElementById("sendButton");
+
+const LOCAL_MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+let localEngine = null;
+let localModelLoading = false;
+let isGenerating = false;
 
 const CHATS_KEY = "glitchline_chats_v2";
 const ACTIVE_CHAT_KEY = "glitchline_active_chat";
@@ -310,7 +316,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Wikipedia knowledge + formatting · v1.9");
+    if (!localEngine) setStatus(localEngine ? "Local language model ready · v2.0" : "Local model not loaded · v2.0");
   }
 
   renderChat();
@@ -1566,23 +1572,148 @@ chat.addEventListener("click", async event => {
   }
 });
 
+// ---- Fully local language model (WebLLM) ----
+// The model is downloaded from its public model repository on first use.
+// Text generation itself runs on this device; no chat text is sent to an AI server.
+function reportModelProgress(progress) {
+  const percent = typeof progress.progress === "number"
+    ? Math.round(progress.progress * 100)
+    : null;
+  const detail = progress.text || "Preparing model files...";
+  setStatus(percent === null
+    ? "Loading local AI · " + detail
+    : "Downloading local AI · " + percent + "%");
+  if (loadModelButton) {
+    loadModelButton.textContent = percent === null ? "Loading..." : "Loading " + percent + "%";
+  }
+}
+
+async function loadLocalModel() {
+  if (localEngine || localModelLoading) return;
+  if (!navigator.gpu) {
+    setStatus("WebGPU is unavailable in this browser. The built-in fallback still works.");
+    if (loadModelButton) loadModelButton.textContent = "WebGPU unavailable";
+    return;
+  }
+
+  localModelLoading = true;
+  if (loadModelButton) {
+    loadModelButton.disabled = true;
+    loadModelButton.textContent = "Starting...";
+  }
+  setStatus("Starting local AI engine...");
+  try {
+    const webllm = await import("https://esm.run/@mlc-ai/web-llm@0.2.89");
+    localEngine = await webllm.CreateMLCEngine(LOCAL_MODEL_ID, {
+      initProgressCallback: reportModelProgress
+    });
+    setStatus("Local language model ready · v2.0");
+    if (loadModelButton) {
+      loadModelButton.textContent = "AI ready";
+      loadModelButton.disabled = true;
+      loadModelButton.title = "The local language model is ready.";
+    }
+  } catch (error) {
+    console.error("Could not load the local language model.", error);
+    localEngine = null;
+    setStatus("Couldn't load the model. Check your connection or WebGPU, then retry.");
+    if (loadModelButton) {
+      loadModelButton.disabled = false;
+      loadModelButton.textContent = "Retry loading AI";
+    }
+  } finally {
+    localModelLoading = false;
+  }
+}
+
+function isGlCommand(message) {
+  const text = String(message).trim();
+  return /^(help|\/help|commands|\/commands|teach:|teach intent:|remember:|recall:|forget:|list memories|show memories|what do you remember|what do you remember about |list lessons|what have i taught you|what have you learned from me|brain stats|show brain stats|inspect your brain|define\s*:|meaning of |what does .+ mean\??|what is the meaning of |synonyms\s*:|learn word:|dictionary stats|word count|wikipedia stats)$/i.test(text);
+}
+
+function buildLocalConversation() {
+  const current = getCurrentChat();
+  const recent = current.messages
+    .slice(-14)
+    .map(item => ({
+      role: item.sender === "user" ? "user" : "assistant",
+      content: item.text
+    }));
+
+  const savedNotes = Object.entries(memory).slice(0, 20)
+    .map(([topic, detail]) => topic + ": " + detail)
+    .join("\n");
+  const systemPrompt = [
+    "You are GlitchLine AI, also called GL, a friendly local AI assistant.",
+    "You run on the user's device using a small pretrained language model.",
+    "Answer naturally and directly. Use the conversation history to understand short replies and follow-up questions.",
+    "Be honest when uncertain. Do not invent facts, sources, memories, or abilities.",
+    "Do not claim to browse the internet. Keep answers clear and age-appropriate.",
+    "The user may teach you facts using GL's built-in commands; use saved notes only when relevant.",
+    savedNotes ? "User-saved notes:\n" + savedNotes : ""
+  ].filter(Boolean).join("\n\n");
+
+  return [{role:"system",content:systemPrompt}, ...recent];
+}
+
+async function generateLocalResponse() {
+  if (!localEngine) return null;
+  const result = await localEngine.chat.completions.create({
+    messages: buildLocalConversation(),
+    temperature: 0.7,
+    top_p: 0.9,
+    max_tokens: 320,
+    stream: false
+  });
+  const answer = result && result.choices && result.choices[0] &&
+    result.choices[0].message && result.choices[0].message.content;
+  return typeof answer === "string" && answer.trim() ? answer.trim() : null;
+}
+
 async function sendMessage() {
   const message = input.value.trim();
-  if (!message) return;
+  if (!message || isGenerating) return;
 
+  isGenerating = true;
+  if (sendButton) sendButton.disabled = true;
   addMessage(message, "user");
   input.value = "";
   input.style.height = "auto";
-  let response;
-  const wikiQuery = wikipediaQueryFromMessage(message);
-  if (wikiQuery) {
-    response = await searchWikipedia(message);
-  } else {
-    response = generateResponse(message);
+
+  try {
+    let response;
+    const explicitWikipediaRequest = /^(?:search wikipedia|wikipedia)\s*:/i.test(message);
+    const wikiQuery = explicitWikipediaRequest ? wikipediaQueryFromMessage(message) : null;
+
+    if (wikiQuery) {
+      response = await searchWikipedia(message);
+    } else {
+      const learnedAnswer = findLearnedAnswer(message);
+      if (learnedAnswer !== null) {
+        response = learnedAnswer;
+      } else if (isGlCommand(message)) {
+        response = generateResponse(message);
+      } else if (localEngine) {
+        setStatus("GL is thinking · running locally");
+        response = await generateLocalResponse();
+        if (!response) response = "I couldn't generate a response that time. Please try again.";
+      } else {
+        response = generateResponse(message);
+      }
+    }
+    addMessage(response, "bot");
+  } catch (error) {
+    console.error("Message generation failed.", error);
+    addMessage("I ran into a problem while generating that response. You can try again, or use the built-in commands while the local model is unavailable.", "bot");
+    setStatus("Local AI had a problem · try again");
+  } finally {
+    isGenerating = false;
+    if (sendButton) sendButton.disabled = false;
+    input.focus();
   }
-  addMessage(response, "bot");
-  input.focus();
 }
+
+if (loadModelButton) loadModelButton.addEventListener("click", loadLocalModel);
 
 messageForm.addEventListener("submit", event => {
   event.preventDefault();
@@ -1604,8 +1735,9 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.9 initialized.",
+  "GlitchLine AI v2.0 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
-  "Saved chats:", chats.length
+  "Saved chats:", chats.length,
+  "Local language model:", LOCAL_MODEL_ID
 );
