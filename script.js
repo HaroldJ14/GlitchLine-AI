@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Wikipedia + local language engine · v1.5");
+    setStatus("Wikipedia + local rewrite engine · v1.6");
   }
 
   renderChat();
@@ -453,6 +453,34 @@ function wikipediaQueryFromMessage(message) {
   return null;
 }
 
+// Conservative local rewrite layer. This is a heuristic summarizer, not an LLM.
+function makeOwnWikipediaAnswer(title, extract) {
+  const cleaned = String(extract || "").replace(/\s+/g, " ").trim();
+  if (!cleaned) return title + " is covered by the Wikipedia article, but I couldn't retrieve its summary.";
+  const sentences = (cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [cleaned])
+    .map(s => s.trim()).filter(s => s.length > 35);
+  const scored = sentences.map((sentence, index) => {
+    const words = sentence.toLowerCase().match(/[a-z]{4,}/g) || [];
+    return {sentence, index, score: Math.min(sentence.length, 240) / 80 + new Set(words).size * 0.025 - index * 0.08};
+  });
+  const chosen = scored.sort((a, b) => b.score - a.score).slice(0, 2)
+    .sort((a, b) => a.index - b.index).map(item => item.sentence);
+  const rewrites = [
+    [/\bis a type of\b/gi, "is a kind of"],
+    [/\bknown for\b/gi, "well known for"],
+    [/\bconsists of\b/gi, "is made up of"],
+    [/\bapproximately\b/gi, "about"],
+    [/\bcommonly referred to as\b/gi, "often called"],
+    [/\bwas established in\b/gi, "began in"],
+    [/\bwas founded in\b/gi, "started in"]
+  ];
+  return chosen.map(sentence => {
+    let result = sentence;
+    for (const [pattern, replacement] of rewrites) result = result.replace(pattern, replacement);
+    return result;
+  }).join(" ") || cleaned.slice(0, 600);
+}
+
 async function searchWikipedia(message) {
   const query = wikipediaQueryFromMessage(message);
   if (!query) return null;
@@ -461,7 +489,7 @@ async function searchWikipedia(message) {
   const cacheKey = normalizeQuestion(query);
   if (wikipediaCache[cacheKey]) {
     const saved = wikipediaCache[cacheKey];
-    return saved.title + "\n" + saved.extract + "\\n\\nSource: " + saved.url + "\\n(Cached from Wikipedia.)";
+    return "Here's what I found about " + saved.title + ":\\n" + makeOwnWikipediaAnswer(saved.title, saved.extract) + "\\n\\nSource: " + saved.url + "\\n(Information summarized from Wikipedia.)";
   }
 
   setStatus("Searching Wikipedia…");
@@ -491,7 +519,7 @@ async function searchWikipedia(message) {
       for (const oldKey of keys.slice(0, keys.length - WIKI_CACHE_LIMIT)) delete wikipediaCache[oldKey];
     }
     saveObject(WIKI_CACHE_KEY, wikipediaCache);
-    return title + "\n" + extract + "\\n\\nSource: " + url + "\\n(Wikipedia summary. Check the article for more detail.)";
+    return "Here's what I found about " + title + ":\\n" + makeOwnWikipediaAnswer(title, extract) + "\\n\\nSource: " + url + "\\n(Information summarized from Wikipedia. Check the article for more detail.)";
   } catch (error) {
     console.warn("Wikipedia lookup failed.", error);
     return "I couldn't reach Wikipedia right now. Check your internet connection and try again. My normal local features still work.";
@@ -1491,7 +1519,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.5 initialized.",
+  "GlitchLine AI v1.6 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
