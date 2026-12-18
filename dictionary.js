@@ -568,6 +568,11 @@ window.GL_DICTIONARY = {
     "abbreviation",
     []
   ],
+  "poop": [
+    "solid waste that leaves the body after digestion; it is also an informal word for feces",
+    "noun / verb",
+    ["feces", "stool", "waste"]
+  ],
   "zealous": [
     "showing great energy or enthusiasm for something",
     "adjective",
