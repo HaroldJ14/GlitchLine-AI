@@ -604,6 +604,18 @@ function getDictionaryEntry(word) {
   return custom || builtIn || null;
 }
 
+function naturalDictionaryLookup(message) {
+  const match = String(message).trim().match(/^what\s+is\s+([a-z0-9'-]+)\??$/i);
+  if (!match) return null;
+
+  const word = normalizeWord(match[1]);
+  const entry = getDictionaryEntry(word);
+  if (!entry) return null;
+
+  return word + " (" + entry[1] + "): " + entry[0] +
+    (entry[2] && entry[2].length ? "\nSimilar words: " + entry[2].join(", ") : "");
+}
+
 function dictionaryLookup(message) {
   const raw = message.trim();
   let word = "";
@@ -1709,10 +1721,13 @@ async function sendMessage() {
 
   try {
     let response;
+    const naturalDictionaryAnswer = naturalDictionaryLookup(message);
     const explicitWikipediaRequest = /^(?:search wikipedia|wikipedia)\s*:/i.test(message);
     const wikiQuery = explicitWikipediaRequest ? wikipediaQueryFromMessage(message) : null;
 
-    if (wikiQuery) {
+    if (naturalDictionaryAnswer !== null) {
+      response = naturalDictionaryAnswer;
+    } else if (wikiQuery) {
       response = await searchWikipedia(message);
     } else {
       const learnedAnswer = findLearnedAnswer(message);
