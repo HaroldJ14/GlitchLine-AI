@@ -696,8 +696,45 @@ async function searchWeb(query) {
   return {query, results};
 }
 
-function formatWebSearchResults(search) {
+function formatWebSearchResults(search, localPlacesQuery = false) {
   if (!search.results.length) return 'I searched the web for "' + search.query + '" but did not find useful results. Try different wording.';
+
+  if (localPlacesQuery) {
+    const groups = {
+      inCity: [],
+      nearby: [],
+      unclear: []
+    };
+
+    for (const item of search.results) {
+      const evidence = (item.title + " " + item.content).toLowerCase();
+      const clearlyNearby = /\\b(nearby|near frederick|outside frederick|surrounding area|in washington county|in montgomery county|in hagerstown|in leesburg|in gettysburg)\\b/i.test(evidence);
+      const clearlyInCity = /\\b(in|inside|downtown|historic downtown)\\s+frederick\\b|\\bfrederick,?\\s+md\\b|\\bfrederick city\\b/i.test(evidence);
+
+      if (clearlyNearby && !clearlyInCity) groups.nearby.push(item);
+      else if (clearlyInCity) groups.inCity.push(item);
+      else groups.unclear.push(item);
+    }
+
+    const lines = ['I searched the web for "' + search.query + '". I grouped the sources by what their excerpts say about location:', ""];
+    const addGroup = (heading, items, note) => {
+      if (!items.length) return;
+      lines.push(heading);
+      if (note) lines.push(note);
+      for (const item of items) {
+        lines.push(item.title);
+        if (item.content) lines.push(item.content);
+        lines.push(item.url, "");
+      }
+    };
+
+    addGroup("Likely in Frederick, MD", groups.inCity, "The excerpt mentions Frederick itself. Check the exact address before visiting.");
+    addGroup("Nearby places", groups.nearby, "These excerpts suggest a location outside Frederick or in the surrounding area.");
+    addGroup("Location not clear from the excerpt", groups.unclear, "I cannot confidently tell whether these are inside the city. Open the source and check its address.");
+    lines.push("These are search-result excerpts, not verified business listings. Search powered by Tavily.");
+    return lines.join("\n");
+  }
+
   const lines = ['I searched the web for "' + search.query + '". Here are the results I found:', ""];
   for (const item of search.results) {
     lines.push(item.title);
@@ -1922,9 +1959,9 @@ async function sendMessage() {
             if (!response) response = formatWebSearchResults(search);
             else response += "\n\nSources:\n" + search.results.map(item => item.url).join("\n");
           } else {
-            // For local place discovery, show actual search results directly.
+            // For local place discovery, show search results directly and label uncertain locations.
             // Avoid asking the small local model to invent or mislabel businesses.
-            response = formatWebSearchResults(search);
+            response = formatWebSearchResults(search, localPlacesQuery);
           }
         } catch (searchError) {
           console.warn("Web search failed.", searchError);
