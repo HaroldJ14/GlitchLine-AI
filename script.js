@@ -1943,6 +1943,26 @@ async function generateLocalResponse(extraContext = "", codingMode = false) {
   return typeof answer === "string" && answer.trim() ? answer.trim() : null;
 }
 
+function imageGenerationRequest(message) {
+  const text = String(message || "").trim();
+  const asksForImage = /\\b(?:generate|create|make|draw|paint|render|design)\\b.{0,45}\\b(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)\\b|\\b(?:image|picture|photo|artwork|illustration|drawing)\\s+of\\b/i.test(text);
+  if (!asksForImage) return null;
+
+  const subject = text
+    .replace(/^(?:please\\s+)?(?:can you\\s+)?(?:generate|create|make|draw|paint|render|design)\\s+(?:me\\s+)?(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)(?:\\s+of)?\\s*/i, "")
+    .replace(/^(?:please\\s+)?(?:an?\\s+)?(?:image|picture|photo|artwork|illustration|drawing)\\s+of\\s*/i, "")
+    .replace(/[.!?]+$/, "")
+    .trim();
+
+  if (!subject) {
+    return "I can't generate images yet, but I can help write an image prompt. Tell me what you'd like the picture to show!";
+  }
+
+  return "I can't generate images yet, but I can turn your idea into a detailed image prompt!\\n\\nImage prompt: " +
+    subject.charAt(0).toUpperCase() + subject.slice(1) +
+    ", beautifully composed, rich natural detail, appealing lighting, vibrant but balanced colors, high-quality digital artwork.";
+}
+
 async function sendMessage() {
   const message = input.value.trim();
   if (!message || isGenerating) return;
@@ -1955,6 +1975,7 @@ async function sendMessage() {
 
   try {
     let response;
+    const imageRequestAnswer = imageGenerationRequest(message);
     const dictionaryLookupAnswer = naturalDictionaryLookup(message);
     const naturalDictionaryAnswer = dictionaryLookupAnswer &&
       !dictionaryLookupAnswer.startsWith("I do not have a definition") ? dictionaryLookupAnswer : null;
@@ -1962,7 +1983,9 @@ async function sendMessage() {
     const wikiQuery = explicitWikipediaRequest ? wikipediaQueryFromMessage(message) : null;
     const webQuery = wikiQuery ? null : webSearchQueryFromMessage(message);
 
-    if (naturalDictionaryAnswer !== null) {
+    if (imageRequestAnswer !== null) {
+      response = imageRequestAnswer;
+    } else if (naturalDictionaryAnswer !== null) {
       response = naturalDictionaryAnswer;
     } else if (wikiQuery) {
       response = await searchWikipedia(message);
