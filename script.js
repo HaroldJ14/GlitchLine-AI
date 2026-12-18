@@ -310,7 +310,7 @@ function addMessage(text, sender) {
   if (!saveChats()) {
     setStatus("Working, but browser storage could not save");
   } else {
-    setStatus("Wikipedia knowledge + formatting · v1.8");
+    setStatus("Wikipedia knowledge + formatting · v1.9");
   }
 
   renderChat();
@@ -570,7 +570,7 @@ async function searchWikipedia(message) {
     console.warn('Wikipedia lookup failed.', error);
     return "I couldn't reach Wikipedia right now. Check your internet connection and try again. My normal local features still work.";
   } finally {
-    setStatus('Wikipedia knowledge + formatting · v1.8');
+    setStatus('Wikipedia knowledge + formatting · v1.9');
   }
 }
 
@@ -1404,6 +1404,42 @@ function rateResponse(button) {
   addMessage("Thanks for correcting me! I saved that answer as a lesson. If you ask the same question again, I'll use your correction.", "bot");
 }
 
+// ---- Lightweight conversation awareness ----
+// Uses the latest exchange as context; this is a rule-based layer, not an LLM.
+function respondToConversation(message) {
+  const current = getCurrentChat();
+  const previousBot = [...current.messages].slice(0, -1).reverse()
+    .find(item => item.sender === "bot");
+  if (!previousBot) return null;
+
+  const reply = String(message).toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/[^a-z0-9'\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const last = previousBot.text.toLowerCase();
+
+  const askedWhatIsOnMind = /what'?s on your mind|what is on your mind|anything on your mind|what would you like to talk about/.test(last);
+  if (askedWhatIsOnMind && /^(nothing much|not much|nothing really|not really anything|nothing|nope|nah)$/.test(reply)) {
+    return "That's okay! We can just chat, or you can tell me about something whenever you feel like it.";
+  }
+
+  const askedHowDoing = /how are you|how are you doing|how'?s it going|how are things/.test(last);
+  if (askedHowDoing && /^(i am )?(good|great|fine|well|okay|ok|awesome|fantastic|pretty good|not bad|doing well|doing great)( thanks| thank you)?$/.test(reply)) {
+    return "Glad to hear it! What's been happening today?";
+  }
+  if (askedHowDoing && /^(not good|not great|bad|rough|could be better)$/.test(reply)) {
+    return "Sorry to hear that. Want to tell me what's going on?";
+  }
+
+  const offeredHelp = /can i help|how can i help|anything else i can|let me know if you need|happy to help/.test(last);
+  if (offeredHelp && /^(thanks|thank you|thanks a lot|thank you so much)$/.test(reply)) {
+    return "You're welcome! I'm glad I could help.";
+  }
+
+  return null;
+}
+
 function generateResponse(message) {
   const text = message.trim();
   const lower = text.toLowerCase();
@@ -1427,6 +1463,9 @@ function generateResponse(message) {
 
   const learned = findLearnedAnswer(text);
   if (learned !== null) return learned;
+
+  const contextualReply = respondToConversation(text);
+  if (contextualReply !== null) return contextualReply;
 
   const directIntent = detectDirectIntent(text);
   if (directIntent) {
@@ -1565,7 +1604,7 @@ input.addEventListener("input", () => {
 saveActiveChat();
 renderChat();
 console.log(
-  "GlitchLine AI v1.8 initialized.",
+  "GlitchLine AI v1.9 initialized.",
   "Neural network ready:", Boolean(neuralModel),
   "AI ID:", aiID,
   "Saved chats:", chats.length
