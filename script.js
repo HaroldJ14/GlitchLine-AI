@@ -17,6 +17,7 @@ const loadModelButton = document.getElementById("loadModelButton");
 const sendButton = document.getElementById("sendButton");
 
 const LOCAL_MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+const LOCAL_MODEL_ENABLED_KEY = "glitchline_local_model_enabled_v1";
 let localEngine = null;
 let localModelLoading = false;
 let isGenerating = false;
@@ -1702,6 +1703,13 @@ async function loadLocalModel() {
     localEngine = await webllm.CreateMLCEngine(LOCAL_MODEL_ID, {
       initProgressCallback: reportModelProgress
     });
+    // Remember that the user enabled the local AI. WebLLM keeps model files
+    // in browser storage, so future visits can initialize from the cached copy.
+    try {
+      localStorage.setItem(LOCAL_MODEL_ENABLED_KEY, "true");
+    } catch (error) {
+      console.warn("Could not remember the local AI preference.", error);
+    }
     setStatus("Local language model ready · v2.0");
     if (loadModelButton) {
       loadModelButton.textContent = "AI ready";
@@ -1815,6 +1823,18 @@ async function sendMessage() {
 }
 
 if (loadModelButton) loadModelButton.addEventListener("click", loadLocalModel);
+
+// If the user has loaded the model before, bring it back automatically.
+// The model files are cached by WebLLM; the engine itself is re-created per page session.
+let shouldRestoreLocalModel = false;
+try {
+  shouldRestoreLocalModel = localStorage.getItem(LOCAL_MODEL_ENABLED_KEY) === "true";
+} catch (error) {
+  console.warn("Could not read the saved local AI preference.", error);
+}
+if (shouldRestoreLocalModel) {
+  loadLocalModel();
+}
 
 messageForm.addEventListener("submit", event => {
   event.preventDefault();
